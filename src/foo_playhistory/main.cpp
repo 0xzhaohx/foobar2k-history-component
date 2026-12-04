@@ -4,16 +4,19 @@
 
 #include <string>
 
-DECLARE_COMPONENT_VERSION("Song Play History", "0.2.0",
+DECLARE_COMPONENT_VERSION("Song Play History", "0.3.0",
                           "Logs each track played longer than a configurable threshold "
-                          "into monthly txt files and an sqlite database "
-                          "(<profile>/song_history/).");
+                          "into monthly txt files and an sqlite database, and can build a "
+                          "playlist from the recorded history (<profile>/song_history/).");
 
 VALIDATE_COMPONENT_FILENAME("foo_playhistory.dll");
 
 namespace {
 
 const HistoryLog g_log;
+
+constexpr const char* kPlaylistName = "History";
+constexpr size_t kPlaylistLimit = 1000;
 
 std::string meta_value(const file_info& info, const char* name) {
     const char* v = info.meta_get(name, 0);
@@ -23,6 +26,51 @@ std::string meta_value(const file_info& info, const char* name) {
 std::string file_name_of(const std::string& path) {
     size_t pos = path.find_last_of("/\\");
     return pos == std::string::npos ? path : path.substr(pos + 1);
+}
+
+// Builds (or rebuilds) a playlist from the recorded history, newest play first.
+void rebuild_history_playlist() {
+    const auto paths = HistoryLog::recent_paths(kPlaylistLimit);
+    if (paths.empty()) {
+        popup_message::g_show("No playback history recorded yet.", "History");
+        return;
+    }
+
+    auto db = metadb::get();
+    metadb_handle_list items;
+    for (const auto& path : paths) items.add_item(db->handle_create(path.c_str(), 0));
+
+    auto plm = playlist_manager::get();
+    t_size index = plm->find_playlist(kPlaylistName, pfc::infinite_size);
+    if (index == pfc::infinite_size) index = plm->create_playlist(kPlaylistName, pfc::infinite_size, pfc::infinite_size);
+    if (index == pfc::infinite_size) {
+        console::printf("[Song Play History] could not create playlist");
+        return;
+    }
+    plm->playlist_clear(index);
+    plm->playlist_insert_items(index, 0, items, bit_array_false());
+    plm->set_active_playlist(index);
+    plm->activeplaylist_set_focus_item(0);
+}
+
+// Keeps an already-created History playlist current while tracks play.
+void push_played_track(const std::string& path) {
+    auto plm = playlist_manager::get();
+    const t_size index = plm->find_playlist(kPlaylistName, pfc::infinite_size);
+    if (index == pfc::infinite_size) return;
+
+    const metadb_handle_ptr handle = metadb::get()->handle_create(path.c_str(), 0);
+    t_size position = pfc::infinite_size;
+    if (plm->playlist_find_item(index, handle, position) && position == 0) return;
+
+    metadb_handle_list items;
+    items.add_item(handle);
+    if (position != pfc::infinite_size) {
+        pfc::bit_array_bittable mask(plm->playlist_get_item_count(index));
+        mask.set(position, true);
+        plm->playlist_remove_items(index, mask);
+    }
+    plm->playlist_insert_items(index, 0, items, bit_array_false());
 }
 
 class play_callback_history : public play_callback_static {
@@ -50,6 +98,7 @@ public:
             if (artist.empty()) artist = meta_value(info, "album artist");
 
             g_log.record(artist, title, current_->get_length(), current_->get_path());
+            push_played_track(current_->get_path());
             console::printf("[Song Play History] logged: %s - %s", artist.c_str(), title.c_str());
         } catch (const std::exception& e) {
             console::printf("[Song Play History] failed: %s", e.what());
@@ -82,11 +131,10 @@ public:
 };
 
 static const GUID guid_menu_group = {0x9d1c7a52, 0x3b64, 0x4e0e, {0x8f, 0x21, 0x5c, 0x0a, 0x77, 0x3e, 0x91, 0xb4}};
-static const GUID guid_cmd_open_folder = {0xc4a3f0b8, 0x27d5, 0x4a9a, {0xb6, 0x3d, 0x1e, 0x88, 0x52, 0x40, 0x9f, 0x17}};
+static const GUID guid_cmd_history = {0xc4a3f0b8, 0x27d5, 0x4a9a, {0xb6, 0x3d, 0x1e, 0x88, 0x52, 0x40, 0x9f, 0x17}};
 
-static mainmenu_group_popup_factory g_menu_group(guid_menu_group, mainmenu_groups::file,
-                                                 mainmenu_commands::sort_priority_dontcare,
-                                                 "Playback History");
+static mainmenu_group_factory g_menu_group(guid_menu_group, mainmenu_groups::view,
+                                           mainmenu_commands::sort_priority_last);
 
 class menu_commands_history : public mainmenu_commands {
 public:
@@ -94,16 +142,16 @@ public:
 
     GUID get_command(t_uint32 index) override {
         PFC_ASSERT(index == 0);
-        return guid_cmd_open_folder;
+        return guid_cmd_history;
     }
 
     void get_name(t_uint32 index, pfc::string_base& out) override {
         PFC_ASSERT(index == 0);
-        out = "Open history folder";
+        out = "History";
     }
 
     bool get_description(t_uint32, pfc::string_base& out) override {
-        out = "Open the folder containing monthly playback logs";
+        out = "Create or refresh a playlist with your playback history";
         return true;
     }
 
@@ -112,8 +160,7 @@ public:
     void execute(t_uint32 index, service_ptr_t<service_base>) override {
         PFC_ASSERT(index == 0);
         HistoryLog::ensure_initialized();
-        const std::wstring dir = HistoryLog::data_dir().wstring();
-        ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        rebuild_history_playlist();
     }
 };
 

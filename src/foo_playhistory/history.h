@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <string>
+#include <vector>
 
 class HistoryLog {
 public:
@@ -16,4 +17,7 @@ public:
 
     // Creates song_history folder and default config.ini if missing.
     static void ensure_initialized();
+
+    // Distinct track paths ordered by most recent play, newest first.
+    static std::vector<std::string> recent_paths(size_t limit);
 };

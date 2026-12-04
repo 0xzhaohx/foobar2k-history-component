@@ -6,6 +6,7 @@
 #include <ctime>
 #include <fstream>
 #include <sstream>
+#include <vector>
 
 namespace {
 
@@ -91,6 +92,10 @@ public:
     using exec_fn = int (*)(void*, const char*, int (*)(void*, int, char**, char**), void*, char**);
     using errmsg_fn = const char* (*)(void*);
     using free_fn = void (*)(void*);
+    using prepare_v2_fn = int (*)(void*, const char*, int, void**, const char**);
+    using step_fn = int (*)(void*);
+    using column_text_fn = const unsigned char* (*)(void*, int);
+    using finalize_fn = int (*)(void*);
 
     static sqlite_log& instance() {
         static sqlite_log log;
@@ -112,6 +117,23 @@ public:
         }
     }
 
+    std::vector<std::string> recent_paths(size_t limit) {
+        std::vector<std::string> out;
+        if (!db_ || !prepare_v2_ || !step_ || !column_text_ || !finalize_) return out;
+        const std::string sql =
+            "SELECT path FROM plays GROUP BY path ORDER BY MAX(played_at) DESC LIMIT " +
+            std::to_string(limit);
+        void* stmt = nullptr;
+        if (prepare_v2_(db_, sql.c_str(), -1, &stmt, nullptr) != 0 || !stmt) return out;
+        constexpr int kRow = 100;
+        while (step_(stmt) == kRow) {
+            const unsigned char* text = column_text_(stmt, 0);
+            if (text) out.emplace_back(reinterpret_cast<const char*>(text));
+        }
+        finalize_(stmt);
+        return out;
+    }
+
 private:
     sqlite_log() {
         HMODULE mod = LoadLibraryW(L"sqlite3.dll");
@@ -124,6 +146,10 @@ private:
         exec_ = reinterpret_cast<exec_fn>(GetProcAddress(mod, "sqlite3_exec"));
         errmsg_ = reinterpret_cast<errmsg_fn>(GetProcAddress(mod, "sqlite3_errmsg"));
         free_ = reinterpret_cast<free_fn>(GetProcAddress(mod, "sqlite3_free"));
+        prepare_v2_ = reinterpret_cast<prepare_v2_fn>(GetProcAddress(mod, "sqlite3_prepare_v2"));
+        step_ = reinterpret_cast<step_fn>(GetProcAddress(mod, "sqlite3_step"));
+        column_text_ = reinterpret_cast<column_text_fn>(GetProcAddress(mod, "sqlite3_column_text"));
+        finalize_ = reinterpret_cast<finalize_fn>(GetProcAddress(mod, "sqlite3_finalize"));
         if (!open_v2_ || !close_ || !exec_ || !errmsg_ || !free_) {
             console::printf("[Song Play History] sqlite3.dll exports incomplete, sqlite logging disabled");
             return;
@@ -172,6 +198,10 @@ private:
     exec_fn exec_ = nullptr;
     errmsg_fn errmsg_ = nullptr;
     free_fn free_ = nullptr;
+    prepare_v2_fn prepare_v2_ = nullptr;
+    step_fn step_ = nullptr;
+    column_text_fn column_text_ = nullptr;
+    finalize_fn finalize_ = nullptr;
 };
 
 }  // namespace
@@ -185,6 +215,10 @@ std::filesystem::path HistoryLog::data_dir() {
 
 double HistoryLog::min_play_seconds() {
     return read_config_number("min_play_seconds", 5.0);
+}
+
+std::vector<std::string> HistoryLog::recent_paths(size_t limit) {
+    return sqlite_log::instance().recent_paths(limit);
 }
 
 void HistoryLog::ensure_initialized() {

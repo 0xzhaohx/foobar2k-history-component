@@ -37,7 +37,9 @@ Both values are re-read per playback, so edits apply without restarting.
 
 ## Menu
 
-`File → Playback History → Open history folder`
+`View → History` — creates (or refreshes) a playlist named `History` with one row per
+track, newest play first. While that playlist exists, every newly logged play is moved
+to the top automatically.
 
 ## Build
 
