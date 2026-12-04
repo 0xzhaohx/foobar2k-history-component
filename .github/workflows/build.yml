@@ -54,7 +54,7 @@ jobs:
           New-Item -ItemType Directory -Force out | Out-Null
           $dll = "sdk\foobar2000\foo_history\bin\Release\foo_history.dll"
           if (-not (Test-Path $dll)) { throw "foo_history.dll not found" }
-          Copy-Item $dll out\foo_history.fb2k-component
+          Compress-Archive -Path $dll -DestinationPath "out\foo_history.fb2k-component" -Force
           Copy-Item $dll out\foo_history.dll
           Get-ChildItem out | Format-Table Name, Length
 

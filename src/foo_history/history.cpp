@@ -75,7 +75,8 @@ size_t data_line_count(const std::filesystem::path& file) {
 }  // namespace
 
 std::filesystem::path HistoryLog::data_dir() {
-    pfc::string8 p(core_api::get_profile_path());
+    // core_api::get_profile_path() returns a file:// URL in fb2k 2.x
+    pfc::string8 p(filesystem::g_get_native_path(core_api::get_profile_path()));
     p.add_filename("song_history");
     return std::filesystem::u8path(p.get_ptr());
 }
@@ -86,7 +87,11 @@ double HistoryLog::min_play_seconds() {
 
 void HistoryLog::ensure_initialized() {
     std::error_code ec;
-    std::filesystem::create_directories(data_dir(), ec);
+    const auto dir = data_dir();
+    std::filesystem::create_directories(dir, ec);
+    console::printf("[Song History] profile=%s", core_api::get_profile_path());
+    console::printf("[Song History] data dir=%s", dir.string().c_str());
+    if (ec) console::printf("[Song History] mkdir failed: %s", ec.message().c_str());
     if (!std::filesystem::exists(config_path(), ec)) {
         std::ofstream out(config_path(), std::ios::binary);
         if (out) {
@@ -125,7 +130,10 @@ void HistoryLog::record(const std::string& artist, const std::string& title, dou
 
     const bool is_new = !std::filesystem::exists(target, ec);
     std::ofstream out(target, std::ios::binary | std::ios::app);
-    if (!out) return;
+    if (!out) {
+        console::printf("[Song History] open failed: %s", target.string().c_str());
+        return;
+    }
     if (is_new) {
         out << "# time\tartist\ttitle\tlength_sec\tpath\n";
     }
