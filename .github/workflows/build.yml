@@ -1,0 +1,54 @@
+name: build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+env:
+  SDK_URL: https://www.foobar2000.org/downloads/SDK-2026-12-03.7z
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download foobar2000 SDK
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri $env:SDK_URL -OutFile sdk.7z
+          $sevenZip = "C:\Program Files\7-Zip\7z.exe"
+          if (-not (Test-Path $sevenZip)) { $sevenZip = "7z" }
+          & $sevenZip x sdk.7z -o"$env:GITHUB_WORKSPACE\sdk" -y | Select-Object -Last 3
+
+      - name: Place component sources
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force sdk\foobar2000\foo_history | Out-Null
+          Copy-Item src\foo_history\* sdk\foobar2000\foo_history\ -Force
+          Copy-Item build\foo_history.vcxproj sdk\foobar2000\foo_history\ -Force
+
+      - name: Build (Release x64)
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | Select-Object -First 1
+          Write-Host "MSBuild: $msbuild"
+          & $msbuild sdk\foobar2000\foo_history\foo_history.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:m /nologo
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package component
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          $dll = "sdk\foobar2000\foo_history\bin\Release\foo_history.dll"
+          if (-not (Test-Path $dll)) { throw "foo_history.dll not found" }
+          Copy-Item $dll out\foo_history.fb2k-component
+          Copy-Item $dll out\foo_history.dll
+          Get-ChildItem out | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: foo_history
+          path: out

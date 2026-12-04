@@ -1,0 +1,6 @@
+_sdk/
+sdk.7z
+bin/
+obj/
+out/
+*.user

@@ -1,0 +1,123 @@
+#include "stdafx.h"
+
+#include "history.h"
+
+#include <string>
+
+DECLARE_COMPONENT_VERSION("Song History", "0.1.0",
+                          "Logs each track played longer than a configurable threshold "
+                          "into monthly txt files (<profile>/song_history/YYYY-MM.txt).");
+
+VALIDATE_COMPONENT_FILENAME("foo_history.dll");
+
+namespace {
+
+const HistoryLog g_log;
+
+std::string meta_value(const file_info& info, const char* name) {
+    const char* v = info.meta_get(name, 0);
+    return v ? v : "";
+}
+
+std::string file_name_of(const std::string& path) {
+    size_t pos = path.find_last_of("/\\");
+    return pos == std::string::npos ? path : path.substr(pos + 1);
+}
+
+class play_callback_history : public play_callback_static {
+public:
+    unsigned get_flags() override {
+        return flag_on_playback_new_track | flag_on_playback_time | flag_on_playback_stop;
+    }
+
+    void on_playback_new_track(metadb_handle_ptr p_track) override {
+        current_ = p_track;
+        logged_ = false;
+        threshold_ = HistoryLog::min_play_seconds();
+    }
+
+    void on_playback_time(double p_time) override {
+        if (logged_ || !current_.is_valid()) return;
+        if (p_time < threshold_) return;
+        logged_ = true;
+
+        try {
+            const file_info& info = current_->get_info_ref()->info();
+            std::string artist = meta_value(info, "artist");
+            std::string title = meta_value(info, "title");
+            if (title.empty()) title = file_name_of(current_->get_path());
+            if (artist.empty()) artist = meta_value(info, "album artist");
+
+            g_log.record(artist, title, current_->get_length(), current_->get_path());
+            console::printf("[Song History] logged: %s - %s", artist.c_str(), title.c_str());
+        } catch (const std::exception& e) {
+            console::printf("[Song History] failed: %s", e.what());
+        }
+    }
+
+    void on_playback_stop(play_control::t_stop_reason) override {
+        current_.release();
+        logged_ = false;
+    }
+
+    void on_playback_starting(play_control::t_track_command, bool) override {}
+    void on_playback_seek(double) override {}
+    void on_playback_pause(bool) override {}
+    void on_playback_edited(metadb_handle_ptr) override {}
+    void on_playback_dynamic_info(const file_info&) override {}
+    void on_playback_dynamic_info_track(const file_info&) override {}
+    void on_volume_change(float) override {}
+
+private:
+    metadb_handle_ptr current_;
+    bool logged_ = false;
+    double threshold_ = 5.0;
+};
+
+class initquit_history : public initquit {
+public:
+    void on_init() override { HistoryLog::ensure_initialized(); }
+    void on_quit() override {}
+};
+
+static const GUID guid_menu_group = {0x9d1c7a52, 0x3b64, 0x4e0e, {0x8f, 0x21, 0x5c, 0x0a, 0x77, 0x3e, 0x91, 0xb4}};
+static const GUID guid_cmd_open_folder = {0xc4a3f0b8, 0x27d5, 0x4a9a, {0xb6, 0x3d, 0x1e, 0x88, 0x52, 0x40, 0x9f, 0x17}};
+
+static mainmenu_group_popup_factory g_menu_group(guid_menu_group, mainmenu_groups::file,
+                                                 mainmenu_commands::sort_priority_dontcare,
+                                                 "播放历史");
+
+class menu_commands_history : public mainmenu_commands {
+public:
+    t_uint32 get_command_count() override { return 1; }
+
+    GUID get_command(t_uint32 index) override {
+        PFC_ASSERT(index == 0);
+        return guid_cmd_open_folder;
+    }
+
+    void get_name(t_uint32 index, pfc::string_base& out) override {
+        PFC_ASSERT(index == 0);
+        out = "打开历史文件夹";
+    }
+
+    bool get_description(t_uint32, pfc::string_base& out) override {
+        out = "打开存放每月播放记录的文件夹";
+        return true;
+    }
+
+    GUID get_parent() override { return guid_menu_group; }
+
+    void execute(t_uint32 index, service_ptr_t<service_base>) override {
+        PFC_ASSERT(index == 0);
+        HistoryLog::ensure_initialized();
+        const std::wstring dir = HistoryLog::data_dir().wstring();
+        ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+};
+
+}  // namespace
+
+FB2K_SERVICE_FACTORY(play_callback_history);
+FB2K_SERVICE_FACTORY(initquit_history);
+static mainmenu_commands_factory_t<menu_commands_history> g_menu_commands_history_factory;

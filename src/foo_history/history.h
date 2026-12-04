@@ -1,0 +1,19 @@
+#pragma once
+
+#include <filesystem>
+#include <string>
+
+class HistoryLog {
+public:
+    // Appends one play event to the monthly log file (created on first use of that month).
+    void record(const std::string& artist, const std::string& title, double duration, const std::string& path) const;
+
+    // Reads min_play_seconds from config.ini; defaults to 5.0.
+    static double min_play_seconds();
+
+    // <profile>\song_history
+    static std::filesystem::path data_dir();
+
+    // Creates song_history folder and default config.ini if missing.
+    static void ensure_initialized();
+};
