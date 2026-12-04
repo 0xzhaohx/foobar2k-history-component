@@ -27,18 +27,27 @@ playlist_name=History Playlist
 
 Both values are re-read per playback, so edits apply without restarting.
 
+## History panel
+
+The component registers a Columns UI panel named `Song Play History` (category `Panels`), built
+against the Columns UI SDK. Add it in the layout editor (Columns UI: `Preferences → Display →
+Columns UI → Layout`) to keep the history docked in the main window. It uses the player's theme,
+font and colours, keeps column widths, and reloads automatically whenever a play is recorded or
+finished.
+
 ## Menu
 
-`View → History` — opens a window listing every recorded play (Started, Ended, Played,
-Length, Artist, Album, Title, Path), newest first, straight from the `play_sessions` table.
-The same action refreshes a playlist named `History Playlist` (configurable via
-`playlist_name` in `config.ini`) with one row per play; while that playlist exists, each
+`View → History` — opens the history in a themed window: every recorded play
+(Started, Ended, Played, Length, Artist, Album, Title, Path), newest first, straight from the
+`play_sessions` table. The same action refreshes a playlist named `History Playlist` (configurable
+via `playlist_name` in `config.ini`) with one row per play; while that playlist exists, each
 newly logged play is inserted at the top automatically.
 
 ## Build
 
 Pushing to `main` (or running the workflow manually) builds `foo_playhistory.fb2k-component`
-on GitHub Actions using the official foobar2000 SDK; download it from the run's Artifacts.
+on GitHub Actions using the official foobar2000 SDK and a pinned Columns UI SDK checkout;
+download it from the run's Artifacts.
 
 Install: drag the `.fb2k-component` onto foobar2000 and restart.
 Requires foobar2000 2.x (x64).

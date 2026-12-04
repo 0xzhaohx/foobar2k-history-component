@@ -1,12 +1,13 @@
 #include "stdafx.h"
 
 #include "history.h"
+#include "historyview.h"
 
 #include <string>
 
-DECLARE_COMPONENT_VERSION("Song Play History", "0.5.3",
+DECLARE_COMPONENT_VERSION("Song Play History", "0.5.4",
                           "Logs each play longer than a configurable threshold with start/end "
-                          "time into an sqlite database, and can show the history "
+                          "time into an sqlite database, and shows the history in a panel "
                           "(<profile>/song_history/).");
 
 VALIDATE_COMPONENT_FILENAME("foo_playhistory.dll");
@@ -16,7 +17,6 @@ namespace {
 const HistoryLog g_log;
 
 constexpr size_t kPlaylistLimit = 1000;
-constexpr size_t kWindowRowLimit = 1000;
 
 std::string meta_value(const file_info& info, const char* name) {
     const char* v = info.meta_get(name, 0);
@@ -32,66 +32,40 @@ std::string file_name_of(const std::string& path) {
 
 HWND g_history_hwnd = nullptr;
 HWND g_history_list = nullptr;
-
-std::wstring to_wide(const std::string& s) {
-    if (s.empty()) return {};
-    const int len = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), nullptr, 0);
-    if (len <= 0) return {};
-    std::wstring w(static_cast<size_t>(len), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), w.data(), len);
-    return w;
-}
-
-void fill_history_list() {
-    if (!g_history_list || !IsWindow(g_history_list)) return;
-    SendMessageW(g_history_list, WM_SETREDRAW, FALSE, 0);
-    ListView_DeleteAllItems(g_history_list);
-    const auto sessions = HistoryLog::recent_sessions(kWindowRowLimit);
-    for (size_t i = 0; i < sessions.size(); ++i) {
-        const PlaySession& s = sessions[i];
-        std::wstring started = to_wide(s.started_at);
-        LVITEMW item{};
-        item.mask = LVIF_TEXT;
-        item.iItem = static_cast<int>(i);
-        item.pszText = started.data();
-        const int row = ListView_InsertItem(g_history_list, &item);
-        if (row < 0) continue;
-        std::wstring ended = to_wide(s.ended_at);
-        ListView_SetItemText(g_history_list, row, 1, ended.data());
-        std::wstring played = to_wide(s.played_seconds);
-        ListView_SetItemText(g_history_list, row, 2, played.data());
-        std::wstring length = to_wide(s.length);
-        ListView_SetItemText(g_history_list, row, 3, length.data());
-        std::wstring artist = to_wide(s.artist);
-        ListView_SetItemText(g_history_list, row, 4, artist.data());
-        std::wstring album = to_wide(s.album);
-        ListView_SetItemText(g_history_list, row, 5, album.data());
-        std::wstring title = to_wide(s.title);
-        ListView_SetItemText(g_history_list, row, 6, title.data());
-        std::wstring path = to_wide(s.path);
-        ListView_SetItemText(g_history_list, row, 7, path.data());
-    }
-    SendMessageW(g_history_list, WM_SETREDRAW, TRUE, 0);
-    InvalidateRect(g_history_list, nullptr, TRUE);
-}
-
-void refresh_history_window() {
-    fill_history_list();
-}
+HBRUSH g_history_brush = nullptr;
 
 LRESULT CALLBACK history_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
     switch (msg) {
         case WM_SIZE:
-            if (g_history_list && IsWindow(g_history_list)) {
+            if (g_history_list && IsWindow(g_history_list))
                 MoveWindow(g_history_list, 0, 0, LOWORD(lparam), HIWORD(lparam), TRUE);
+            return 0;
+        case WM_ERASEBKGND:
+            if (g_history_brush) {
+                RECT rc{};
+                GetClientRect(hwnd, &rc);
+                FillRect(reinterpret_cast<HDC>(wparam), &rc, g_history_brush);
+                return 1;
             }
+            break;
+        case history_view::kReloadMessage:
+            history_view::fill(g_history_list);
+            return 0;
+        case history_view::kThemeMessage:
+            if (g_history_brush) DeleteObject(g_history_brush);
+            g_history_brush = CreateSolidBrush(history_view::background_color());
+            history_view::apply_theme(g_history_list);
+            InvalidateRect(hwnd, nullptr, TRUE);
             return 0;
         case WM_CLOSE:
             DestroyWindow(hwnd);
             return 0;
         case WM_NCDESTROY:
+            history_view::detach(hwnd);
             g_history_hwnd = nullptr;
             g_history_list = nullptr;
+            if (g_history_brush) DeleteObject(g_history_brush);
+            g_history_brush = nullptr;
             break;
         default:
             break;
@@ -101,7 +75,7 @@ LRESULT CALLBACK history_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
 
 void show_history_window() {
     if (g_history_hwnd && IsWindow(g_history_hwnd)) {
-        fill_history_list();
+        history_view::fill(g_history_list);
         ShowWindow(g_history_hwnd, SW_SHOW);
         SetForegroundWindow(g_history_hwnd);
         return;
@@ -115,7 +89,6 @@ void show_history_window() {
         wc.lpfnWndProc = history_wnd_proc;
         wc.hInstance = instance;
         wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
         wc.lpszClassName = L"foo_playhistory_window";
         if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return;
         registered = true;
@@ -123,8 +96,8 @@ void show_history_window() {
 
     RECT area{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
-    const int width = 960;
-    const int height = 540;
+    constexpr int width = 960;
+    constexpr int height = 540;
     const int x = area.left + ((area.right - area.left) - width) / 2;
     const int y = area.top + ((area.bottom - area.top) - height) / 2;
 
@@ -134,39 +107,18 @@ void show_history_window() {
     if (!hwnd) return;
     g_history_hwnd = hwnd;
 
-    g_history_list = CreateWindowExW(
-        0, WC_LISTVIEWW, L"",
-        WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS, 0, 0, width, height,
-        hwnd, reinterpret_cast<HMENU>(1001), instance, nullptr);
+    g_history_list = history_view::create_list(hwnd);
     if (!g_history_list) {
         DestroyWindow(hwnd);
         return;
     }
-    ListView_SetExtendedListViewStyle(g_history_list,
-                                      LVS_EX_FULLROWSELECT | LVS_EX_GRIDLINES | LVS_EX_DOUBLEBUFFER);
-
-    struct Column {
-        const wchar_t* name;
-        int width;
-    };
-    const Column columns[] = {{L"Started", 150}, {L"Ended", 150},  {L"Played (s)", 80},
-                              {L"Length", 80},   {L"Artist", 160}, {L"Album", 180},
-                              {L"Title", 260},   {L"Path", 320}};
-    for (int i = 0; i < 8; ++i) {
-        LVCOLUMNW column{};
-        column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
-        column.cx = columns[i].width;
-        column.iSubItem = i;
-        column.pszText = const_cast<wchar_t*>(columns[i].name);
-        ListView_InsertColumn(g_history_list, i, &column);
-    }
-
     RECT client{};
     GetClientRect(hwnd, &client);
     MoveWindow(g_history_list, 0, 0, client.right, client.bottom, TRUE);
+    g_history_brush = CreateSolidBrush(history_view::background_color());
 
     ShowWindow(hwnd, SW_SHOW);
-    fill_history_list();
+    history_view::attach(hwnd, g_history_list);
 }
 
 void close_history_window() {
@@ -246,7 +198,7 @@ public:
             row_id_ = g_log.record(started_at_, artist, album, title, current_->get_length(),
                                    current_->get_path());
             push_played_track(current_->get_path());
-            refresh_history_window();
+            history_view::notify_changed();
             console::printf("[Song Play History] logged: %s - %s", artist.c_str(), title.c_str());
         } catch (const std::exception& e) {
             console::printf("[Song Play History] failed: %s", e.what());
@@ -272,7 +224,7 @@ private:
         if (row_id_ == 0) return;
         HistoryLog::finish(row_id_, played_time_);
         row_id_ = 0;
-        refresh_history_window();
+        history_view::notify_changed();
     }
 
     metadb_handle_ptr current_;
@@ -285,8 +237,15 @@ private:
 
 class initquit_history : public initquit {
 public:
-    void on_init() override { HistoryLog::ensure_initialized(); }
-    void on_quit() override { close_history_window(); }
+    void on_init() override {
+        HistoryLog::ensure_initialized();
+        history_view::install_theme_callbacks();
+    }
+
+    void on_quit() override {
+        close_history_window();
+        history_view::uninstall_theme_callbacks();
+    }
 };
 
 static const GUID guid_menu_group = {0x9d1c7a52, 0x3b64, 0x4e0e, {0x8f, 0x21, 0x5c, 0x0a, 0x77, 0x3e, 0x91, 0xb4}};

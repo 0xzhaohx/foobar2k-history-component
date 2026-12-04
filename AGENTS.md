@@ -26,7 +26,7 @@ the release workflow. Follow it instead of guessing.
    for ordinary fixes and small tweaks; bump the minor part only for a substantial new feature
    set, and at most once per working session. Do not bump for docs, `dist/` refreshes, CI edits
    or refactors that do not change behaviour. Never bump twice for the same change set.
-   Current version: `0.5.0` (baseline — do not raise it just to stay "current").
+   Current version: `0.5.4` (baseline — do not raise it just to stay "current").
 7. **Tags:** the repo tag stays at `0.1.1` unless the user explicitly asks for a new tag. Never
    delete or move a tag without an explicit request.
 8. **Verify in the real player** when the change is user-visible. Do not run offline compile
@@ -55,13 +55,17 @@ cannot find `atlbase.h`.
 ## 3. Layout
 
 ```
-src/foo_playhistory/stdafx.h     precompiled-header stand-in: SDK + windows.h + shellapi.h
-src/foo_playhistory/history.h    HistoryLog: record(), config, data_dir(), history queries
-src/foo_playhistory/history.cpp  SQLite logging (runtime-loaded sqlite3.dll) + config.ini
-src/foo_playhistory/main.cpp     component version, play_callback, initquit, View > History menu
-build/foo_playhistory.vcxproj    DynamicLibrary x64, v143, stdcpp20, /utf-8, no PCH
-.github/workflows/build.yml      SDK download → build → zip → artifact
-dist/                            committed build output (dll + .fb2k-component)
+src/foo_playhistory/stdafx.h      precompiled-header stand-in: SDK + windows.h + commctrl/uxtheme/shellapi
+src/foo_playhistory/history.h     HistoryLog: record(), config, data_dir(), history queries
+src/foo_playhistory/history.cpp   SQLite logging (runtime-loaded sqlite3.dll) + config.ini
+src/foo_playhistory/historyview.h shared ListView layer API (fill, theme, notify)
+src/foo_playhistory/historyview.cpp ListView columns/rows, CUI colours/fonts, reload + theme broadcasts
+src/foo_playhistory/panel.cpp     Columns UI panel (uie::window) hosting historyview
+src/foo_playhistory/cui_abi.cpp   CUI SDK class GUIDs the SDK normally defines in its .cpp files
+src/foo_playhistory/main.cpp      component version, play_callback, initquit, View > History menu
+build/foo_playhistory.vcxproj     DynamicLibrary x64, v143, stdcpp20, /utf-8, no PCH
+.github/workflows/build.yml       fb2k SDK + Columns UI SDK download → build → zip → artifact
+dist/                             committed build output (dll + .fb2k-component)
 ```
 
 Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhistory.dll")` enforces it.
@@ -83,8 +87,22 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
   `ended_at` / `played_seconds` are filled on stop or track change. The old `plays` table, if
   present, is copied over once and left untouched.
 - A playlist item is one `metadb_handle`; playlist columns can only read track-level fields, so
-  per-play start/end times cannot be shown as playlist columns. They are shown in the component's
-  own window (`View → History`), which reads `play_sessions`.
+  per-play start/end times cannot be shown as playlist columns. They are shown by the component's
+  own view reading `play_sessions` (`historyview.cpp`).
+- Columns UI 3.x does **not** host native foobar2000 `ui_element` panels (no `ui_element_instance`
+  usage in reupen/columns_ui). A docked panel must implement the Columns UI SDK interface
+  `uie::window` and register with `uie::window_factory<T>`; the SDK is reupen/columns_ui-sdk pinned
+  at commit `e33a58aece664dc2f02342289f25211af5e7576c` and downloaded by CI into
+  `sdk/columns_ui-sdk` (it includes `../pfc` and `../foobar2000/SDK` relative to its own folder).
+- Do not compile Columns UI SDK sources into the component. The only symbols needed from them are
+  the public class GUIDs `uie::window`, `cui::colours::manager`, `cui::fonts::manager`, defined in
+  `cui_abi.cpp`. Avoid the CUI free functions/classes whose bodies live in SDK .cpp files
+  (`cui::colours::is_dark_mode_active()`, `cui::fonts::helper`); use `cui::colours::helper` and the
+  `cui::fonts::manager` inline helpers instead.
+- The view uses CUI `colour_background`/`colour_text` plus `is_dark_mode_active()` for
+  `SetWindowTheme(..., L"DarkMode_Explorer")`, and the CUI items font; column widths are stored in
+  the panel configuration (8 x `int`). Attached views are tracked in `g_entries` and reloaded with
+  `WM_APP + 0x52`; theme changes post `WM_APP + 0x53`.
 - `profile\metadb.sqlite` layout: `config(key,value)`, `metadb(name,info,infoBrowse,size,
   lastModified,infoBrowseTime,lastseen,created,attribs,attribsValid,playCount,dateAdded,
   firstPlayed,lastPlayed,rating)`, `metadb_indexes(name,synced,retention)`, and per-GUID pairs
@@ -104,10 +122,11 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
   (`<profile>\song_history\config.ini`, default 5). Nothing is written before the threshold.
 - `config.ini` keys: `min_play_seconds`, `playlist_name` (default `History Playlist`); both are
   re-read at use time, no restart needed.
-- `View → History` opens a window listing the recorded plays (Started, Ended, Played, Length,
-  Artist, Album, Title, Path) newest first, reading `play_sessions` directly. The same action
-  rebuilds the playlist named by `playlist_name`: one row per play (the same track repeats for
-  every play), newest first.
+- `View → History` opens a themed standalone window with the same list (Started, Ended, Played,
+  Length, Artist, Album, Title, Path), newest first, reading `play_sessions` directly. A `Song Play
+  History` panel (category `Panels`) can be added to the Columns UI layout instead; it reloads on
+  every recorded/finished play. The menu action also rebuilds the playlist named by
+  `playlist_name`: one row per play (the same track repeats for every play), newest first.
 - While that playlist exists, each newly recorded play is inserted at the top.
 - No monthly `.txt` logging — SQLite is the only store.
 

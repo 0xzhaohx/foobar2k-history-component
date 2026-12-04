@@ -7,6 +7,7 @@ on:
 
 env:
   SDK_URL: https://www.foobar2000.org/downloads/SDK-2026-12-03.7z
+  CUI_SDK_URL: https://codeload.github.com/reupen/columns_ui-sdk/zip/e33a58aece664dc2f02342289f25211af5e7576c
 
 jobs:
   build:
@@ -31,6 +32,15 @@ jobs:
           $sevenZip = "C:\Program Files\7-Zip\7z.exe"
           if (-not (Test-Path $sevenZip)) { $sevenZip = "7z" }
           & $sevenZip x sdk.7z -o"$env:GITHUB_WORKSPACE\sdk" -y | Select-Object -Last 3
+
+      - name: Download Columns UI SDK
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri $env:CUI_SDK_URL -OutFile cui-sdk.zip
+          Expand-Archive cui-sdk.zip -DestinationPath cui-tmp -Force
+          $dir = Get-ChildItem cui-tmp -Directory | Select-Object -First 1
+          Move-Item $dir.FullName sdk\columns_ui-sdk
+          if (-not (Test-Path sdk\columns_ui-sdk\ui_extension.h)) { throw "Columns UI SDK not extracted" }
 
       - name: Place component sources
         shell: pwsh
