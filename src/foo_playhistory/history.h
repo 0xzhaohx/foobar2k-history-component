@@ -8,15 +8,19 @@ struct PlaySession {
     std::string started_at;
     std::string ended_at;
     std::string played_seconds;
+    std::string length;
     std::string artist;
+    std::string album;
     std::string title;
+    std::string path;
 };
 
 class HistoryLog {
 public:
     // Inserts one play row (started_at filled, end filled later); returns the row id, 0 on failure.
-    long long record(const std::string& started_at, const std::string& artist, const std::string& title,
-                     double duration, const std::string& path) const;
+    long long record(const std::string& started_at, const std::string& artist,
+                     const std::string& album, const std::string& title, double duration,
+                     const std::string& path) const;
 
     // Fills ended_at and played_seconds of a row created by record().
     static void finish(long long id, double played_seconds);

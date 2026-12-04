@@ -4,7 +4,7 @@
 
 #include <string>
 
-DECLARE_COMPONENT_VERSION("Song Play History", "0.5.2",
+DECLARE_COMPONENT_VERSION("Song Play History", "0.5.3",
                           "Logs each play longer than a configurable threshold with start/end "
                           "time into an sqlite database, and can show the history "
                           "(<profile>/song_history/).");
@@ -60,10 +60,16 @@ void fill_history_list() {
         ListView_SetItemText(g_history_list, row, 1, ended.data());
         std::wstring played = to_wide(s.played_seconds);
         ListView_SetItemText(g_history_list, row, 2, played.data());
+        std::wstring length = to_wide(s.length);
+        ListView_SetItemText(g_history_list, row, 3, length.data());
         std::wstring artist = to_wide(s.artist);
-        ListView_SetItemText(g_history_list, row, 3, artist.data());
+        ListView_SetItemText(g_history_list, row, 4, artist.data());
+        std::wstring album = to_wide(s.album);
+        ListView_SetItemText(g_history_list, row, 5, album.data());
         std::wstring title = to_wide(s.title);
-        ListView_SetItemText(g_history_list, row, 4, title.data());
+        ListView_SetItemText(g_history_list, row, 6, title.data());
+        std::wstring path = to_wide(s.path);
+        ListView_SetItemText(g_history_list, row, 7, path.data());
     }
     SendMessageW(g_history_list, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(g_history_list, nullptr, TRUE);
@@ -143,9 +149,10 @@ void show_history_window() {
         const wchar_t* name;
         int width;
     };
-    const Column columns[] = {{L"Started", 150}, {L"Ended", 150}, {L"Played (s)", 90},
-                              {L"Artist", 200},  {L"Title", 340}};
-    for (int i = 0; i < 5; ++i) {
+    const Column columns[] = {{L"Started", 150}, {L"Ended", 150},  {L"Played (s)", 80},
+                              {L"Length", 80},   {L"Artist", 160}, {L"Album", 180},
+                              {L"Title", 260},   {L"Path", 320}};
+    for (int i = 0; i < 8; ++i) {
         LVCOLUMNW column{};
         column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
         column.cx = columns[i].width;
@@ -232,10 +239,11 @@ public:
             const file_info& info = current_->get_info_ref()->info();
             std::string artist = meta_value(info, "artist");
             std::string title = meta_value(info, "title");
+            std::string album = meta_value(info, "album");
             if (title.empty()) title = file_name_of(current_->get_path());
             if (artist.empty()) artist = meta_value(info, "album artist");
 
-            row_id_ = g_log.record(started_at_, artist, title, current_->get_length(),
+            row_id_ = g_log.record(started_at_, artist, album, title, current_->get_length(),
                                    current_->get_path());
             push_played_track(current_->get_path());
             refresh_history_window();
