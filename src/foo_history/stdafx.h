@@ -1,6 +1,6 @@
 #pragma once
 
-#include <helpers/foobar2000+atl.h>
+#include <SDK/foobar2000.h>
 
 #include <windows.h>
 #include <shellapi.h>

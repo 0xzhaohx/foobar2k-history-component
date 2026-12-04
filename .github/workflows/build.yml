@@ -14,16 +14,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install ATL for MSVC
-        shell: pwsh
-        run: |
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $inst = & $vswhere -latest -products * -property installationPath
-          $setup = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\setup.exe"
-          $args = @('modify', '--installPath', "`"$inst`"", '--add', 'Microsoft.VisualStudio.Component.VC.ATL', '--quiet', '--norestart', '--nocache')
-          Start-Process -FilePath $setup -ArgumentList $args -Wait -NoNewWindow
-          if (-not (Test-Path "$inst\VC\Tools\MSVC\*\atlmfc\include\atlbase.h")) { throw "ATL install failed" }
-
       - name: Download foobar2000 SDK
         shell: pwsh
         run: |
