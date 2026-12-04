@@ -1,0 +1,115 @@
+# AGENTS.md — instructions for coding agents
+
+Project: **foo_playhistory / "Song Play History"**, a foobar2000 2.x x64 component written in C++
+against the official foobar2000 SDK. It logs each track played longer than `min_play_seconds`
+into SQLite and can build a playlist from that history.
+
+Read this file before changing anything. It records hard constraints, verified runtime facts and
+the release workflow. Follow it instead of guessing.
+
+---
+
+## 1. Working rules (do not violate)
+
+1. **Never modify `push.bat`.** It reads `GITHUB_USER` / `GITHUB_TOKEN` from the environment,
+   commits, and pushes with `git -c credential.helper=`. Push by running it from the repo root:
+   `printf '\n' | cmd //c push.bat` (the trailing newline dismisses its `pause`).
+2. **Never print, echo or commit credentials.** Tokens exist only in environment variables.
+3. **No local C++ build.** There is no MSVC toolchain on this machine. Compile only through
+   GitHub Actions (`.github/workflows/build.yml`). Do not invent local build steps.
+4. **`dist/` is the delivery folder.** After a green CI run, download the artifact
+   (`/actions/artifacts/<id>/zip`, requires `Authorization: Bearer $GITHUB_TOKEN`) and replace
+   `dist/foo_playhistory.dll` and `dist/foo_playhistory.fb2k-component`.
+5. **English-only UI strings.** Menu captions, descriptions and dialogs are English; Chinese users
+   get localized text from foobar2000 language packs. Do not add language-switching code.
+6. **Bump the component version** (`DECLARE_COMPONENT_VERSION` in `src/foo_playhistory/main.cpp`)
+   on every meaningful change. Current version: `0.5.0`.
+7. **Tags:** the repo tag stays at `0.1.1` unless the user explicitly asks for a new tag. Never
+   delete or move a tag without an explicit request.
+8. **Verify in the real player** when the change is user-visible. Do not run offline compile
+   self-checks; the CI build plus an actual foobar2000 run is the verification.
+9. **Release notes / replies:** concise Chinese. Link local files as absolute paths.
+10. Preserve existing formatting of untouched code (indentation, CRLF); keep diffs minimal.
+
+---
+
+## 2. Environment
+
+| Item | Value |
+| --- | --- |
+| Repo root | `D:\home\zhaohongxing\workspace\c\foobar2k-history-component` |
+| foobar2000 | 2.1.2 x64 portable, `D:\opt\foobar2000` |
+| Profile | `D:\opt\foobar2000\profile` (portable_mode_enabled) |
+| Components | `D:\opt\foobar2000\user-components-x64` |
+| UI | Columns UI 3.x (CUI) |
+| CI runner | `windows-2022` + VS Installer ATL component (`Microsoft.VisualStudio.Component.VC.ATL`) |
+
+`windows-latest` (VS 18) must not be used: its ATL lands in the wrong toolset and the v143 build
+cannot find `atlbase.h`.
+
+---
+
+## 3. Layout
+
+```
+src/foo_playhistory/stdafx.h     precompiled-header stand-in: SDK + windows.h + shellapi.h
+src/foo_playhistory/history.h    HistoryLog: record(), config, data_dir(), history queries
+src/foo_playhistory/history.cpp  SQLite logging (runtime-loaded sqlite3.dll) + config.ini
+src/foo_playhistory/main.cpp     component version, play_callback, initquit, View > History menu
+build/foo_playhistory.vcxproj    DynamicLibrary x64, v143, stdcpp20, /utf-8, no PCH
+.github/workflows/build.yml      SDK download → build → zip → artifact
+dist/                            committed build output (dll + .fb2k-component)
+```
+
+Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhistory.dll")` enforces it.
+
+---
+
+## 4. Verified runtime facts (do not re-derive, do not contradict)
+
+- `core_api::get_profile_path()` returns a **`file://` URL** in fb2k 2.x. Convert it with
+  `filesystem::g_get_native_path()` before using it as a filesystem path.
+- foobar2000 ships **`sqlite3.dll`** next to `foobar2000.exe` with the standard C API
+  (`sqlite3_open_v2`, `sqlite3_exec`, `sqlite3_prepare_v2`, …). Load it with
+  `LoadLibraryW(L"sqlite3.dll")` — it is already loaded in-process, so this only adds a reference.
+  Do not vendor SQLite sources.
+- Component database: `<profile>\song_history\song_history.sqlite`
+  table `plays(id INTEGER PRIMARY KEY AUTOINCREMENT, played_at TEXT, artist TEXT, title TEXT,
+  duration REAL, path TEXT)`, index `plays_played_at`.
+- `profile\metadb.sqlite` layout: `config(key,value)`, `metadb(name,info,infoBrowse,size,
+  lastModified,infoBrowseTime,lastseen,created,attribs,attribsValid,playCount,dateAdded,
+  firstPlayed,lastPlayed,rating)`, `metadb_indexes(name,synced,retention)`, and per-GUID pairs
+  `metadb_index_<GUID>(key,filename)` + `metadb_index_<GUID>_data(key,value BLOB)`.
+  foo_playcount = `C653739F-14B3-4EF2-819B-A3E2883230AE`.
+- Playback Statistics stores **aggregates only** (first/last played, play count) surfaced as
+  `%first_played%`, `%last_played%`, `%play_count%`. There are no per-play rows — per-play detail
+  exists only in this component's `plays` table.
+- `.fb2k-component` **must be a ZIP archive containing the DLL** (`Compress-Archive`), never a
+  renamed DLL. The foobar2000 install dialog cannot pick a bare `.dll`.
+
+---
+
+## 5. Behaviour that must stay true
+
+- A play is recorded once per playback, when position reaches `min_play_seconds`
+  (`<profile>\song_history\config.ini`, default 5). Nothing is written before the threshold.
+- `config.ini` keys: `min_play_seconds`, `playlist_name` (default `History Playlist`); both are
+  re-read at use time, no restart needed.
+- `View → History` creates or refreshes the playlist named by `playlist_name`: one row per track
+  (deduplicated), newest play first, then switches to it.
+- While that playlist exists, each newly recorded play is moved/inserted at the top.
+- No monthly `.txt` logging — SQLite is the only store.
+
+---
+
+## 6. Release checklist
+
+1. Edit sources; keep the diff minimal.
+2. Commit (message in English, one line, imperative).
+3. Push with `printf '\n' | cmd //c push.bat`.
+4. Poll `https://api.github.com/repos/0xzhaohx/foobar2k-history-component/actions/runs?per_page=1`
+   until `status=completed`; require `conclusion=success`.
+5. Download the `foo_playhistory` artifact with the token, unzip into `dist/`, remove stale files,
+   verify the DLL contains the expected version string.
+6. Commit `dist/` and push.
+7. Tell the user to replace the component in `user-components-x64` and restart foobar2000.
