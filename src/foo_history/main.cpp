@@ -80,16 +80,12 @@ public:
     void on_quit() override {}
 };
 
-const char* ui_text(const char* zh, const char* en) {
-    return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE ? zh : en;
-}
-
 static const GUID guid_menu_group = {0x9d1c7a52, 0x3b64, 0x4e0e, {0x8f, 0x21, 0x5c, 0x0a, 0x77, 0x3e, 0x91, 0xb4}};
 static const GUID guid_cmd_open_folder = {0xc4a3f0b8, 0x27d5, 0x4a9a, {0xb6, 0x3d, 0x1e, 0x88, 0x52, 0x40, 0x9f, 0x17}};
 
 static mainmenu_group_popup_factory g_menu_group(guid_menu_group, mainmenu_groups::file,
                                                  mainmenu_commands::sort_priority_dontcare,
-                                                 ui_text("播放历史", "Playback History"));
+                                                 "Playback History");
 
 class menu_commands_history : public mainmenu_commands {
 public:
@@ -102,12 +98,11 @@ public:
 
     void get_name(t_uint32 index, pfc::string_base& out) override {
         PFC_ASSERT(index == 0);
-        out = ui_text("打开历史文件夹", "Open history folder");
+        out = "Open history folder";
     }
 
     bool get_description(t_uint32, pfc::string_base& out) override {
-        out = ui_text("打开存放每月播放记录的文件夹",
-                      "Open the folder containing monthly playback logs");
+        out = "Open the folder containing monthly playback logs";
         return true;
     }
 
