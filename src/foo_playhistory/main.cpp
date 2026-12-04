@@ -4,11 +4,12 @@
 
 #include <string>
 
-DECLARE_COMPONENT_VERSION("Song History", "0.1.1",
+DECLARE_COMPONENT_VERSION("Song Play History", "0.2.0",
                           "Logs each track played longer than a configurable threshold "
-                          "into monthly txt files (<profile>/song_history/YYYY-MM.txt).");
+                          "into monthly txt files and an sqlite database "
+                          "(<profile>/song_history/).");
 
-VALIDATE_COMPONENT_FILENAME("foo_history.dll");
+VALIDATE_COMPONENT_FILENAME("foo_playhistory.dll");
 
 namespace {
 
@@ -49,9 +50,9 @@ public:
             if (artist.empty()) artist = meta_value(info, "album artist");
 
             g_log.record(artist, title, current_->get_length(), current_->get_path());
-            console::printf("[Song History] logged: %s - %s", artist.c_str(), title.c_str());
+            console::printf("[Song Play History] logged: %s - %s", artist.c_str(), title.c_str());
         } catch (const std::exception& e) {
-            console::printf("[Song History] failed: %s", e.what());
+            console::printf("[Song Play History] failed: %s", e.what());
         }
     }
 

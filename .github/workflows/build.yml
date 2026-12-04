@@ -35,9 +35,9 @@ jobs:
       - name: Place component sources
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force sdk\foobar2000\foo_history | Out-Null
-          Copy-Item src\foo_history\* sdk\foobar2000\foo_history\ -Force
-          Copy-Item build\foo_history.vcxproj sdk\foobar2000\foo_history\ -Force
+          New-Item -ItemType Directory -Force sdk\foobar2000\foo_playhistory | Out-Null
+          Copy-Item src\foo_playhistory\* sdk\foobar2000\foo_playhistory\ -Force
+          Copy-Item build\foo_playhistory.vcxproj sdk\foobar2000\foo_playhistory\ -Force
 
       - name: Build (Release x64)
         shell: pwsh
@@ -45,20 +45,20 @@ jobs:
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $msbuild = & $vswhere -latest -products * -requires Microsoft.Component.MSBuild -find MSBuild\**\Bin\MSBuild.exe | Select-Object -First 1
           Write-Host "MSBuild: $msbuild"
-          & $msbuild sdk\foobar2000\foo_history\foo_history.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:m /nologo
+          & $msbuild sdk\foobar2000\foo_playhistory\foo_playhistory.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:m /nologo
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Package component
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
-          $dll = "sdk\foobar2000\foo_history\bin\Release\foo_history.dll"
-          if (-not (Test-Path $dll)) { throw "foo_history.dll not found" }
-          Compress-Archive -Path $dll -DestinationPath "out\foo_history.fb2k-component" -Force
-          Copy-Item $dll out\foo_history.dll
+          $dll = "sdk\foobar2000\foo_playhistory\bin\Release\foo_playhistory.dll"
+          if (-not (Test-Path $dll)) { throw "foo_playhistory.dll not found" }
+          Compress-Archive -Path $dll -DestinationPath "out\foo_playhistory.fb2k-component" -Force
+          Copy-Item $dll out\foo_playhistory.dll
           Get-ChildItem out | Format-Table Name, Length
 
       - uses: actions/upload-artifact@v4
         with:
-          name: foo_history
+          name: foo_playhistory
           path: out

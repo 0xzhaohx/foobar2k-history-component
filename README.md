@@ -1,7 +1,8 @@
-# foo_history (Song History)
+# foo_playhistory (Song Play History)
 
 foobar2000 component that logs each playback once it has been playing longer than a
-configurable threshold. Records go to plain text files, one per month, capped per file.
+configurable threshold. Records go to plain text files (one per month, capped per file)
+and to a SQLite database.
 
 ## Behaviour
 
@@ -16,6 +17,8 @@ configurable threshold. Records go to plain text files, one per month, capped pe
 `<profile>\song_history\`
 
 - `config.ini`
+- `song_history.sqlite` — table `plays(id, played_at, artist, title, duration, path)`,
+  index `plays_played_at`; written through the `sqlite3.dll` bundled with foobar2000
 - `YYYY-MM.txt` — tab-separated, UTF-8, first line starts with `#`:
 
 ```
@@ -34,11 +37,11 @@ Both values are re-read per playback, so edits apply without restarting.
 
 ## Menu
 
-`File → 播放历史 → 打开历史文件夹`
+`File → Playback History → Open history folder`
 
 ## Build
 
-Pushing to `main` (or running the workflow manually) builds `foo_history.fb2k-component`
+Pushing to `main` (or running the workflow manually) builds `foo_playhistory.fb2k-component`
 on GitHub Actions using the official foobar2000 SDK; download it from the run's Artifacts.
 
 Install: drag the `.fb2k-component` onto foobar2000 and restart.
