@@ -22,8 +22,11 @@ the release workflow. Follow it instead of guessing.
    `dist/foo_playhistory.dll` and `dist/foo_playhistory.fb2k-component`.
 5. **English-only UI strings.** Menu captions, descriptions and dialogs are English; Chinese users
    get localized text from foobar2000 language packs. Do not add language-switching code.
-6. **Bump the component version** (`DECLARE_COMPONENT_VERSION` in `src/foo_playhistory/main.cpp`)
-   on every meaningful change. Current version: `0.5.0`.
+6. **Version bumps are slow by default.** Bump only the patch part (`0.5.0` → `0.5.1` → `0.5.2`)
+   for ordinary fixes and small tweaks; bump the minor part only for a substantial new feature
+   set, and at most once per working session. Do not bump for docs, `dist/` refreshes, CI edits
+   or refactors that do not change behaviour. Never bump twice for the same change set.
+   Current version: `0.5.0` (baseline — do not raise it just to stay "current").
 7. **Tags:** the repo tag stays at `0.1.1` unless the user explicitly asks for a new tag. Never
    delete or move a tag without an explicit request.
 8. **Verify in the real player** when the change is user-visible. Do not run offline compile
@@ -95,9 +98,9 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
   (`<profile>\song_history\config.ini`, default 5). Nothing is written before the threshold.
 - `config.ini` keys: `min_play_seconds`, `playlist_name` (default `History Playlist`); both are
   re-read at use time, no restart needed.
-- `View → History` creates or refreshes the playlist named by `playlist_name`: one row per track
-  (deduplicated), newest play first, then switches to it.
-- While that playlist exists, each newly recorded play is moved/inserted at the top.
+- `View → History` creates or refreshes the playlist named by `playlist_name`: **one row per
+  play** (the same track repeats for every play), newest first, then switches to it.
+- While that playlist exists, each newly recorded play is inserted at the top.
 - No monthly `.txt` logging — SQLite is the only store.
 
 ---

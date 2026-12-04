@@ -4,7 +4,7 @@
 
 #include <string>
 
-DECLARE_COMPONENT_VERSION("Song Play History", "0.5.0",
+DECLARE_COMPONENT_VERSION("Song Play History", "0.5.1",
                           "Logs each track played longer than a configurable threshold into an "
                           "sqlite database and can build a playlist from the recorded history "
                           "(<profile>/song_history/).");
@@ -29,7 +29,7 @@ std::string file_name_of(const std::string& path) {
 
 // Builds (or rebuilds) a playlist from the recorded history, newest play first.
 void rebuild_history_playlist() {
-    const auto paths = HistoryLog::recent_paths(kPlaylistLimit);
+    const auto paths = HistoryLog::recent_plays(kPlaylistLimit);
     if (paths.empty()) {
         popup_message::g_show("No playback history recorded yet.", "History");
         return;
@@ -60,17 +60,8 @@ void push_played_track(const std::string& path) {
     const t_size index = plm->find_playlist(name.c_str(), pfc::infinite_size);
     if (index == pfc::infinite_size) return;
 
-    const metadb_handle_ptr handle = metadb::get()->handle_create(path.c_str(), 0);
-    t_size position = pfc::infinite_size;
-    if (plm->playlist_find_item(index, handle, position) && position == 0) return;
-
     metadb_handle_list items;
-    items.add_item(handle);
-    if (position != pfc::infinite_size) {
-        pfc::bit_array_bittable mask(plm->playlist_get_item_count(index));
-        mask.set(position, true);
-        plm->playlist_remove_items(index, mask);
-    }
+    items.add_item(metadb::get()->handle_create(path.c_str(), 0));
     plm->playlist_insert_items(index, 0, items, bit_array_false());
 }
 

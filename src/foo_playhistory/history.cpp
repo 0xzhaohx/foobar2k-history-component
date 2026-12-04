@@ -105,12 +105,11 @@ public:
         }
     }
 
-    std::vector<std::string> recent_paths(size_t limit) {
+    std::vector<std::string> recent_plays(size_t limit) {
         std::vector<std::string> out;
         if (!db_ || !prepare_v2_ || !step_ || !column_text_ || !finalize_) return out;
         const std::string sql =
-            "SELECT path FROM plays GROUP BY path ORDER BY MAX(played_at) DESC LIMIT " +
-            std::to_string(limit);
+            "SELECT path FROM plays ORDER BY id DESC LIMIT " + std::to_string(limit);
         void* stmt = nullptr;
         if (prepare_v2_(db_, sql.c_str(), -1, &stmt, nullptr) != 0 || !stmt) return out;
         constexpr int kRow = 100;
@@ -205,8 +204,8 @@ double HistoryLog::min_play_seconds() {
     return read_config_number("min_play_seconds", 5.0);
 }
 
-std::vector<std::string> HistoryLog::recent_paths(size_t limit) {
-    return sqlite_log::instance().recent_paths(limit);
+std::vector<std::string> HistoryLog::recent_plays(size_t limit) {
+    return sqlite_log::instance().recent_plays(limit);
 }
 
 std::string HistoryLog::playlist_name() {

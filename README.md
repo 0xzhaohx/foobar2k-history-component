@@ -28,9 +28,9 @@ Both values are re-read per playback, so edits apply without restarting.
 ## Menu
 
 `View → History` — creates (or refreshes) a playlist named `History Playlist`
-(configurable via `playlist_name` in `config.ini`) with one row per track, newest play
-first. While that playlist exists, every newly logged play is moved to the top
-automatically.
+(configurable via `playlist_name` in `config.ini`) with one row per play, newest first
+(the same track appears once for every play). While that playlist exists, each newly
+logged play is inserted at the top automatically.
 
 ## Build
 
