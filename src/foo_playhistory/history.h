@@ -6,7 +6,7 @@
 
 class HistoryLog {
 public:
-    // Appends one play event to the monthly log file (created on first use of that month).
+    // Appends one play event to the sqlite database.
     void record(const std::string& artist, const std::string& title, double duration, const std::string& path) const;
 
     // Reads min_play_seconds from config.ini; defaults to 5.0.

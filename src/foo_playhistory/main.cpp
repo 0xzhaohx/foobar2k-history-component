@@ -4,10 +4,10 @@
 
 #include <string>
 
-DECLARE_COMPONENT_VERSION("Song Play History", "0.3.0",
-                          "Logs each track played longer than a configurable threshold "
-                          "into monthly txt files and an sqlite database, and can build a "
-                          "playlist from the recorded history (<profile>/song_history/).");
+DECLARE_COMPONENT_VERSION("Song Play History", "0.4.0",
+                          "Logs each track played longer than a configurable threshold into an "
+                          "sqlite database and can build a playlist from the recorded history "
+                          "(<profile>/song_history/).");
 
 VALIDATE_COMPONENT_FILENAME("foo_playhistory.dll");
 
