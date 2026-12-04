@@ -13,7 +13,7 @@ class history_panel : public uie::window {
 public:
     history_panel() = default;
 
-    ~history_panel() override {
+    ~history_panel() {
         if (wnd_) destroy_window();
         if (brush_) DeleteObject(brush_);
     }
