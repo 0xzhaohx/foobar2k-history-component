@@ -4,7 +4,7 @@
 
 #include <string>
 
-DECLARE_COMPONENT_VERSION("Song Play History", "0.4.0",
+DECLARE_COMPONENT_VERSION("Song Play History", "0.5.0",
                           "Logs each track played longer than a configurable threshold into an "
                           "sqlite database and can build a playlist from the recorded history "
                           "(<profile>/song_history/).");
@@ -15,7 +15,6 @@ namespace {
 
 const HistoryLog g_log;
 
-constexpr const char* kPlaylistName = "History";
 constexpr size_t kPlaylistLimit = 1000;
 
 std::string meta_value(const file_info& info, const char* name) {
@@ -41,8 +40,9 @@ void rebuild_history_playlist() {
     for (const auto& path : paths) items.add_item(db->handle_create(path.c_str(), 0));
 
     auto plm = playlist_manager::get();
-    t_size index = plm->find_playlist(kPlaylistName, pfc::infinite_size);
-    if (index == pfc::infinite_size) index = plm->create_playlist(kPlaylistName, pfc::infinite_size, pfc::infinite_size);
+    const std::string name = HistoryLog::playlist_name();
+    t_size index = plm->find_playlist(name.c_str(), pfc::infinite_size);
+    if (index == pfc::infinite_size) index = plm->create_playlist(name.c_str(), pfc::infinite_size, pfc::infinite_size);
     if (index == pfc::infinite_size) {
         console::printf("[Song Play History] could not create playlist");
         return;
@@ -56,7 +56,8 @@ void rebuild_history_playlist() {
 // Keeps an already-created History playlist current while tracks play.
 void push_played_track(const std::string& path) {
     auto plm = playlist_manager::get();
-    const t_size index = plm->find_playlist(kPlaylistName, pfc::infinite_size);
+    const std::string name = HistoryLog::playlist_name();
+    const t_size index = plm->find_playlist(name.c_str(), pfc::infinite_size);
     if (index == pfc::infinite_size) return;
 
     const metadb_handle_ptr handle = metadb::get()->handle_create(path.c_str(), 0);

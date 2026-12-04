@@ -42,6 +42,25 @@ double read_config_number(const char* wanted, double fallback) {
     return fallback;
 }
 
+std::string read_config_string(const char* wanted, const char* fallback) {
+    std::ifstream in(config_path(), std::ios::binary);
+    if (!in) return fallback;
+    std::string line;
+    while (std::getline(in, line)) {
+        auto pos = line.find('=');
+        if (pos == std::string::npos) continue;
+        std::string key = line.substr(0, pos);
+        while (!key.empty() && (key.back() == ' ' || key.back() == '\t')) key.pop_back();
+        if (key != wanted) continue;
+        std::string value = line.substr(pos + 1);
+        while (!value.empty() && (value.back() == ' ' || value.back() == '\t' || value.back() == '\r'))
+            value.pop_back();
+        if (!value.empty()) return value;
+        return fallback;
+    }
+    return fallback;
+}
+
 std::string sql_quote(const std::string& s) {
     std::string r;
     r.reserve(s.size() + 2);
@@ -190,6 +209,10 @@ std::vector<std::string> HistoryLog::recent_paths(size_t limit) {
     return sqlite_log::instance().recent_paths(limit);
 }
 
+std::string HistoryLog::playlist_name() {
+    return read_config_string("playlist_name", "History Playlist");
+}
+
 void HistoryLog::ensure_initialized() {
     std::error_code ec;
     const auto dir = data_dir();
@@ -202,7 +225,9 @@ void HistoryLog::ensure_initialized() {
         if (out) {
             out << "# Song Play History config\n"
                 << "# min_play_seconds: a track is logged once it has been played this long\n"
-                << "min_play_seconds=5\n";
+                << "min_play_seconds=5\n"
+                << "# playlist_name: name of the playlist created from View > History\n"
+                << "playlist_name=History Playlist\n";
         }
     }
 }

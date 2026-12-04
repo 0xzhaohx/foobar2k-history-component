@@ -20,15 +20,17 @@ configurable threshold. Records go to a SQLite database.
 
 ```ini
 min_play_seconds=5
+playlist_name=History Playlist
 ```
 
-The value is re-read per playback, so edits apply without restarting.
+Both values are re-read per playback, so edits apply without restarting.
 
 ## Menu
 
-`View → History` — creates (or refreshes) a playlist named `History` with one row per
-track, newest play first. While that playlist exists, every newly logged play is moved
-to the top automatically.
+`View → History` — creates (or refreshes) a playlist named `History Playlist`
+(configurable via `playlist_name` in `config.ini`) with one row per track, newest play
+first. While that playlist exists, every newly logged play is moved to the top
+automatically.
 
 ## Build
 
