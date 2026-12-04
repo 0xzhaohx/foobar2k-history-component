@@ -13,8 +13,10 @@ configurable threshold. Records go to a SQLite database.
 `<profile>\song_history\`
 
 - `config.ini`
-- `song_history.sqlite` — table `plays(id, played_at, artist, title, duration, path)`,
-  index `plays_played_at`; written through the `sqlite3.dll` bundled with foobar2000
+- `song_history.sqlite` — table
+  `play_sessions(id, path, artist, title, duration, started_at, ended_at, played_seconds)`;
+  written through the `sqlite3.dll` bundled with foobar2000. `started_at` is written when the
+  play crosses the threshold, `ended_at`/`played_seconds` when playback stops or the track changes.
 
 ## config.ini
 
@@ -27,10 +29,11 @@ Both values are re-read per playback, so edits apply without restarting.
 
 ## Menu
 
-`View → History` — creates (or refreshes) a playlist named `History Playlist`
-(configurable via `playlist_name` in `config.ini`) with one row per play, newest first
-(the same track appears once for every play). While that playlist exists, each newly
-logged play is inserted at the top automatically.
+`View → History` — opens a window listing every recorded play (Started, Ended, Played,
+Artist, Title), newest first, straight from the `play_sessions` table. The same action
+refreshes a playlist named `History Playlist` (configurable via `playlist_name` in
+`config.ini`) with one row per play; while that playlist exists, each newly logged play is
+inserted at the top automatically.
 
 ## Build
 

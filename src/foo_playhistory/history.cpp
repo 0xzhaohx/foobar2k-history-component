@@ -84,22 +84,39 @@ public:
     using step_fn = int (*)(void*);
     using column_text_fn = const unsigned char* (*)(void*, int);
     using finalize_fn = int (*)(void*);
+    using last_insert_rowid_fn = long long (*)(void*);
+    using column_count_fn = int (*)(void*);
 
     static sqlite_log& instance() {
         static sqlite_log log;
         return log;
     }
 
-    void append(const std::string& played_at, const std::string& artist, const std::string& title,
-                double duration, const std::string& path) {
-        if (!db_) return;
-        const std::string sql = "INSERT INTO plays(played_at,artist,title,duration,path) VALUES('" +
-                                sql_quote(played_at) + "','" + sql_quote(artist) + "','" +
-                                sql_quote(title) + "'," + std::to_string(duration) + ",'" +
-                                sql_quote(path) + "')";
+    long long insert(const std::string& started_at, const std::string& artist,
+                     const std::string& title, double duration, const std::string& path) {
+        if (!db_) return 0;
+        const std::string sql =
+            "INSERT INTO play_sessions(path,artist,title,duration,started_at) VALUES('" +
+            sql_quote(path) + "','" + sql_quote(artist) + "','" + sql_quote(title) + "'," +
+            std::to_string(duration) + ",'" + sql_quote(started_at) + "')";
         char* err = nullptr;
         if (exec_(db_, sql.c_str(), nullptr, nullptr, &err) != 0) {
             console::printf("[Song Play History] sqlite insert failed: %s",
+                            err ? err : errmsg_(db_));
+            if (err) free_(err);
+            return 0;
+        }
+        return last_insert_rowid_ ? last_insert_rowid_(db_) : 0;
+    }
+
+    void finish(long long id, const std::string& ended_at, double played_seconds) {
+        if (!db_ || id == 0) return;
+        const std::string sql = "UPDATE play_sessions SET ended_at='" + sql_quote(ended_at) +
+                                "',played_seconds=" + std::to_string(played_seconds) +
+                                " WHERE id=" + std::to_string(id);
+        char* err = nullptr;
+        if (exec_(db_, sql.c_str(), nullptr, nullptr, &err) != 0) {
+            console::printf("[Song Play History] sqlite update failed: %s",
                             err ? err : errmsg_(db_));
             if (err) free_(err);
         }
@@ -109,7 +126,7 @@ public:
         std::vector<std::string> out;
         if (!db_ || !prepare_v2_ || !step_ || !column_text_ || !finalize_) return out;
         const std::string sql =
-            "SELECT path FROM plays ORDER BY id DESC LIMIT " + std::to_string(limit);
+            "SELECT path FROM play_sessions ORDER BY id DESC LIMIT " + std::to_string(limit);
         void* stmt = nullptr;
         if (prepare_v2_(db_, sql.c_str(), -1, &stmt, nullptr) != 0 || !stmt) return out;
         constexpr int kRow = 100;
@@ -119,6 +136,27 @@ public:
         }
         finalize_(stmt);
         return out;
+    }
+
+    std::vector<std::vector<std::string>> query(const std::string& sql) {
+        std::vector<std::vector<std::string>> rows;
+        if (!db_ || !prepare_v2_ || !step_ || !column_text_ || !finalize_ || !column_count_)
+            return rows;
+        void* stmt = nullptr;
+        if (prepare_v2_(db_, sql.c_str(), -1, &stmt, nullptr) != 0 || !stmt) return rows;
+        const int columns = column_count_(stmt);
+        constexpr int kRow = 100;
+        while (step_(stmt) == kRow) {
+            std::vector<std::string> row;
+            row.reserve(static_cast<size_t>(columns));
+            for (int i = 0; i < columns; ++i) {
+                const unsigned char* text = column_text_(stmt, i);
+                row.emplace_back(text ? reinterpret_cast<const char*>(text) : "");
+            }
+            rows.push_back(std::move(row));
+        }
+        finalize_(stmt);
+        return rows;
     }
 
 private:
@@ -137,6 +175,9 @@ private:
         step_ = reinterpret_cast<step_fn>(GetProcAddress(mod, "sqlite3_step"));
         column_text_ = reinterpret_cast<column_text_fn>(GetProcAddress(mod, "sqlite3_column_text"));
         finalize_ = reinterpret_cast<finalize_fn>(GetProcAddress(mod, "sqlite3_finalize"));
+        last_insert_rowid_ =
+            reinterpret_cast<last_insert_rowid_fn>(GetProcAddress(mod, "sqlite3_last_insert_rowid"));
+        column_count_ = reinterpret_cast<column_count_fn>(GetProcAddress(mod, "sqlite3_column_count"));
         if (!open_v2_ || !close_ || !exec_ || !errmsg_ || !free_) {
             console::printf("[Song Play History] sqlite3.dll exports incomplete, sqlite logging disabled");
             return;
@@ -158,19 +199,45 @@ private:
 
         char* err = nullptr;
         if (exec_(db_,
-                  "CREATE TABLE IF NOT EXISTS plays("
+                  "CREATE TABLE IF NOT EXISTS play_sessions("
                   "id INTEGER PRIMARY KEY AUTOINCREMENT,"
-                  "played_at TEXT NOT NULL,"
+                  "path TEXT NOT NULL,"
                   "artist TEXT,"
                   "title TEXT,"
                   "duration REAL,"
-                  "path TEXT);"
-                  "CREATE INDEX IF NOT EXISTS plays_played_at ON plays(played_at);",
+                  "started_at TEXT NOT NULL,"
+                  "ended_at TEXT,"
+                  "played_seconds REAL);",
                   nullptr, nullptr, &err) != 0) {
             console::printf("[Song Play History] sqlite schema failed: %s",
                             err ? err : errmsg_(db_));
             if (err) free_(err);
             return;
+        }
+
+        // One-time carry-over of rows written by the previous plays table.
+        bool has_plays = false;
+        if (prepare_v2_) {
+            void* probe = nullptr;
+            if (prepare_v2_(db_, "SELECT 1 FROM plays LIMIT 1", -1, &probe, nullptr) == 0 && probe) {
+                has_plays = true;
+                if (finalize_) finalize_(probe);
+            } else if (probe && finalize_) {
+                finalize_(probe);
+            }
+        }
+        if (has_plays) {
+            char* move_err = nullptr;
+            if (exec_(db_,
+                      "INSERT INTO play_sessions(path,artist,title,duration,started_at)"
+                      " SELECT path,artist,title,duration,played_at FROM plays"
+                      " WHERE NOT EXISTS(SELECT 1 FROM play_sessions s"
+                      " WHERE s.path=plays.path AND s.started_at=plays.played_at);",
+                      nullptr, nullptr, &move_err) != 0) {
+                console::printf("[Song Play History] sqlite legacy copy failed: %s",
+                                move_err ? move_err : errmsg_(db_));
+                if (move_err) free_(move_err);
+            }
         }
         console::printf("[Song Play History] sqlite db=%s", file.c_str());
     }
@@ -189,6 +256,8 @@ private:
     step_fn step_ = nullptr;
     column_text_fn column_text_ = nullptr;
     finalize_fn finalize_ = nullptr;
+    last_insert_rowid_fn last_insert_rowid_ = nullptr;
+    column_count_fn column_count_ = nullptr;
 };
 
 }  // namespace
@@ -206,6 +275,24 @@ double HistoryLog::min_play_seconds() {
 
 std::vector<std::string> HistoryLog::recent_plays(size_t limit) {
     return sqlite_log::instance().recent_plays(limit);
+}
+
+std::vector<PlaySession> HistoryLog::recent_sessions(size_t limit) {
+    std::vector<PlaySession> out;
+    const auto rows = sqlite_log::instance().query(
+        "SELECT started_at,IFNULL(ended_at,''),IFNULL(played_seconds,''),"
+        "IFNULL(artist,''),IFNULL(title,'') FROM play_sessions ORDER BY id DESC LIMIT " +
+        std::to_string(limit));
+    out.reserve(rows.size());
+    for (const auto& row : rows) {
+        if (row.size() < 5) continue;
+        out.push_back({row[0], row[1], row[2], row[3], row[4]});
+    }
+    return out;
+}
+
+std::string HistoryLog::now() {
+    return format_time_now();
 }
 
 std::string HistoryLog::playlist_name() {
@@ -231,9 +318,14 @@ void HistoryLog::ensure_initialized() {
     }
 }
 
-void HistoryLog::record(const std::string& artist, const std::string& title, double duration,
-                        const std::string& path) const {
+long long HistoryLog::record(const std::string& started_at, const std::string& artist,
+                             const std::string& title, double duration,
+                             const std::string& path) const {
     std::error_code ec;
     std::filesystem::create_directories(data_dir(), ec);
-    sqlite_log::instance().append(format_time_now(), artist, title, duration, path);
+    return sqlite_log::instance().insert(started_at, artist, title, duration, path);
+}
+
+void HistoryLog::finish(long long id, double played_seconds) {
+    sqlite_log::instance().finish(id, now(), played_seconds);
 }

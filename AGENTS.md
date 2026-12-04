@@ -77,8 +77,14 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
   `LoadLibraryW(L"sqlite3.dll")` — it is already loaded in-process, so this only adds a reference.
   Do not vendor SQLite sources.
 - Component database: `<profile>\song_history\song_history.sqlite`
-  table `plays(id INTEGER PRIMARY KEY AUTOINCREMENT, played_at TEXT, artist TEXT, title TEXT,
-  duration REAL, path TEXT)`, index `plays_played_at`.
+  table `play_sessions(id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT, artist TEXT, title TEXT,
+  duration REAL, started_at TEXT, ended_at TEXT, played_seconds REAL)`.
+  Rows are inserted when a play crosses the threshold (`started_at` = playback start), and
+  `ended_at` / `played_seconds` are filled on stop or track change. The old `plays` table, if
+  present, is copied over once and left untouched.
+- A playlist item is one `metadb_handle`; playlist columns can only read track-level fields, so
+  per-play start/end times cannot be shown as playlist columns. They are shown in the component's
+  own window (`View → History`), which reads `play_sessions`.
 - `profile\metadb.sqlite` layout: `config(key,value)`, `metadb(name,info,infoBrowse,size,
   lastModified,infoBrowseTime,lastseen,created,attribs,attribsValid,playCount,dateAdded,
   firstPlayed,lastPlayed,rating)`, `metadb_indexes(name,synced,retention)`, and per-GUID pairs
@@ -98,8 +104,9 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
   (`<profile>\song_history\config.ini`, default 5). Nothing is written before the threshold.
 - `config.ini` keys: `min_play_seconds`, `playlist_name` (default `History Playlist`); both are
   re-read at use time, no restart needed.
-- `View → History` creates or refreshes the playlist named by `playlist_name`: **one row per
-  play** (the same track repeats for every play), newest first, then switches to it.
+- `View → History` opens a window listing the recorded plays (Started, Ended, Played, Artist,
+  Title) newest first, reading `play_sessions` directly. The same action rebuilds the playlist
+  named by `playlist_name`: one row per play (the same track repeats for every play), newest first.
 - While that playlist exists, each newly recorded play is inserted at the top.
 - No monthly `.txt` logging — SQLite is the only store.
 
