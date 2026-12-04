@@ -4,7 +4,7 @@
 
 #include <string>
 
-DECLARE_COMPONENT_VERSION("Song History", "0.1.1",
+DECLARE_COMPONENT_VERSION("Song History", "1.0",
                           "Logs each track played longer than a configurable threshold "
                           "into monthly txt files (<profile>/song_history/YYYY-MM.txt).");
 
