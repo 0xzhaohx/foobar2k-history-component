@@ -5,7 +5,7 @@
 
 #include <string>
 
-DECLARE_COMPONENT_VERSION("Song Play History", "0.5.6",
+DECLARE_COMPONENT_VERSION("Song Play History", "0.5.7",
                           "Logs each play longer than a configurable threshold with start/end "
                           "time into an sqlite database, and shows the history in a panel "
                           "(<profile>/song_history/).");
@@ -224,7 +224,7 @@ public:
 
     void get_name(t_uint32 index, pfc::string_base& out) override {
         PFC_ASSERT(index == 0);
-        out = "History";
+        out = "Open History";
     }
 
     bool get_description(t_uint32, pfc::string_base& out) override {

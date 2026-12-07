@@ -36,7 +36,7 @@ finished.
 
 ## Menu
 
-`View → History` — opens the history in a themed window: every recorded play
+`View → Open History` — opens the history in a themed window: every recorded play
 (Artist, Album, Title, Play Started, Play Ended, Played (s), Length, Path), newest first, straight
 from the `play_sessions` table.
 
