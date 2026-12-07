@@ -16,9 +16,9 @@ struct Entry {
     HWND list;
 };
 
-const wchar_t* const kColumnNames[] = {L"Started", L"Ended", L"Played (s)", L"Length",
-                                       L"Artist",  L"Album", L"Title",      L"Path"};
-const int kColumnWidths[] = {150, 150, 80, 80, 160, 180, 260, 320};
+const wchar_t* const kColumnNames[] = {L"Artist",       L"Album",      L"Title",  L"Play Started",
+                                       L"Play Ended",   L"Played (s)", L"Length", L"Path"};
+const int kColumnWidths[] = {160, 180, 300, 150, 150, 80, 80, 320};
 constexpr int kColumnCount = static_cast<int>(sizeof(kColumnNames) / sizeof(kColumnNames[0]));
 constexpr size_t kRowLimit = 1000;
 
@@ -35,7 +35,44 @@ std::wstring to_wide(const std::string& s) {
     return w;
 }
 
+struct Theme {
+    COLORREF background = GetSysColor(COLOR_WINDOW);
+    COLORREF text = GetSysColor(COLOR_WINDOWTEXT);
+    bool dark = false;
+};
+
+COLORREF query_colour(ui_config_manager::ptr& api, const GUID& what, int sys_index) {
+    t_ui_color value = 0;
+    if (api->query_color(what, value)) return value;
+    return api->getSysColor(sys_index);
+}
+
+// Colours of the active UI (Columns UI maps these to its theme and dark mode).
+Theme current_theme() {
+    Theme theme;
+    if (auto api = ui_config_manager::tryGet(); api.is_valid()) {
+        theme.background = query_colour(api, ui_color_background, COLOR_WINDOW);
+        theme.text = query_colour(api, ui_color_text, COLOR_WINDOWTEXT);
+        theme.dark = api->is_dark_mode();
+        return theme;
+    }
+    try {
+        cui::colours::helper colours;
+        theme.background = colours.get_colour(cui::colours::colour_background);
+        theme.text = colours.get_colour(cui::colours::colour_text);
+        theme.dark = colours.is_dark_mode_active();
+    } catch (...) {
+    }
+    return theme;
+}
+
 HFONT make_font() {
+    if (auto api = ui_config_manager::tryGet(); api.is_valid()) {
+        if (const t_ui_font font = api->query_font(ui_font_lists)) {
+            LOGFONTW logfont{};
+            if (GetObjectW(font, static_cast<int>(sizeof(logfont)), &logfont)) return CreateFontIndirectW(&logfont);
+        }
+    }
     try {
         static_api_ptr_t<cui::fonts::manager> fonts;
         if (HFONT font = fonts->get_font(cui::fonts::font_type_items)) return font;
@@ -70,7 +107,9 @@ void notify_theme_changed() {
     }
 }
 
-class theme_listener : public cui::colours::common_callback, public cui::fonts::common_callback {
+class theme_listener : public cui::colours::common_callback,
+                       public cui::fonts::common_callback,
+                       public ui_config_callback {
 public:
     void on_colour_changed(uint32_t) const override { notify_theme_changed(); }
     void on_bool_changed(uint32_t) const override { notify_theme_changed(); }
@@ -78,10 +117,16 @@ public:
         refresh_font();
         notify_theme_changed();
     }
+    void ui_colors_changed() override { notify_theme_changed(); }
+    void ui_fonts_changed() override {
+        refresh_font();
+        notify_theme_changed();
+    }
 };
 
 theme_listener g_theme_listener;
-bool g_theme_callbacks_registered = false;
+bool g_cui_callbacks_registered = false;
+bool g_ui_config_registered = false;
 
 }  // namespace
 
@@ -98,7 +143,7 @@ HWND create_list(HWND parent) {
         column.mask = LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM | LVCF_FMT;
         column.cx = kColumnWidths[i];
         column.iSubItem = i;
-        column.fmt = (i == 2 || i == 3) ? LVCFMT_RIGHT : LVCFMT_LEFT;
+        column.fmt = (i == 5 || i == 6) ? LVCFMT_RIGHT : LVCFMT_LEFT;
         column.pszText = const_cast<wchar_t*>(kColumnNames[i]);
         ListView_InsertColumn(list, i, &column);
     }
@@ -112,25 +157,25 @@ void fill(HWND list) {
     const auto sessions = HistoryLog::recent_sessions(kRowLimit);
     for (size_t i = 0; i < sessions.size(); ++i) {
         const PlaySession& s = sessions[i];
-        const std::wstring started = to_wide(s.started_at);
+        const std::wstring artist = to_wide(s.artist);
         LVITEMW item{};
         item.mask = LVIF_TEXT;
         item.iItem = static_cast<int>(i);
-        item.pszText = const_cast<wchar_t*>(started.c_str());
+        item.pszText = const_cast<wchar_t*>(artist.c_str());
         const int row = ListView_InsertItem(list, &item);
         if (row < 0) continue;
-        const std::wstring ended = to_wide(s.ended_at);
-        ListView_SetItemText(list, row, 1, const_cast<wchar_t*>(ended.c_str()));
-        const std::wstring played = to_wide(s.played_seconds);
-        ListView_SetItemText(list, row, 2, const_cast<wchar_t*>(played.c_str()));
-        const std::wstring length = to_wide(s.length);
-        ListView_SetItemText(list, row, 3, const_cast<wchar_t*>(length.c_str()));
-        const std::wstring artist = to_wide(s.artist);
-        ListView_SetItemText(list, row, 4, const_cast<wchar_t*>(artist.c_str()));
         const std::wstring album = to_wide(s.album);
-        ListView_SetItemText(list, row, 5, const_cast<wchar_t*>(album.c_str()));
+        ListView_SetItemText(list, row, 1, const_cast<wchar_t*>(album.c_str()));
         const std::wstring title = to_wide(s.title);
-        ListView_SetItemText(list, row, 6, const_cast<wchar_t*>(title.c_str()));
+        ListView_SetItemText(list, row, 2, const_cast<wchar_t*>(title.c_str()));
+        const std::wstring started = to_wide(s.started_at);
+        ListView_SetItemText(list, row, 3, const_cast<wchar_t*>(started.c_str()));
+        const std::wstring ended = to_wide(s.ended_at);
+        ListView_SetItemText(list, row, 4, const_cast<wchar_t*>(ended.c_str()));
+        const std::wstring played = to_wide(s.played_seconds);
+        ListView_SetItemText(list, row, 5, const_cast<wchar_t*>(played.c_str()));
+        const std::wstring length = to_wide(s.length);
+        ListView_SetItemText(list, row, 6, const_cast<wchar_t*>(length.c_str()));
         const std::wstring path = to_wide(s.path);
         ListView_SetItemText(list, row, 7, const_cast<wchar_t*>(path.c_str()));
     }
@@ -140,16 +185,14 @@ void fill(HWND list) {
 
 void apply_theme(HWND list) {
     if (!list || !IsWindow(list)) return;
-    cui::colours::helper colours;
-    const COLORREF background = colours.get_colour(cui::colours::colour_background);
-    ListView_SetBkColor(list, background);
-    ListView_SetTextBkColor(list, background);
-    ListView_SetTextColor(list, colours.get_colour(cui::colours::colour_text));
+    const Theme theme = current_theme();
+    ListView_SetBkColor(list, theme.background);
+    ListView_SetTextBkColor(list, theme.background);
+    ListView_SetTextColor(list, theme.text);
 
-    const bool dark = colours.is_dark_mode_active();
-    SetWindowTheme(list, dark ? L"DarkMode_Explorer" : nullptr, nullptr);
+    SetWindowTheme(list, theme.dark ? L"DarkMode_Explorer" : nullptr, nullptr);
     if (const HWND header = ListView_GetHeader(list))
-        SetWindowTheme(header, dark ? L"DarkMode_Explorer" : nullptr, nullptr);
+        SetWindowTheme(header, theme.dark ? L"DarkMode_Explorer" : nullptr, nullptr);
 
     if (!g_font) refresh_font();
     if (g_font) {
@@ -161,8 +204,7 @@ void apply_theme(HWND list) {
 }
 
 COLORREF background_color() {
-    cui::colours::helper colours;
-    return colours.get_colour(cui::colours::colour_background);
+    return current_theme().background;
 }
 
 void attach(HWND owner, HWND list) {
@@ -189,19 +231,31 @@ void notify_changed() {
 }
 
 void install_theme_callbacks() {
-    if (g_theme_callbacks_registered) return;
-    try {
-        static_api_ptr_t<cui::colours::manager> colours;
-        colours->register_common_callback(&g_theme_listener);
-        static_api_ptr_t<cui::fonts::manager> fonts;
-        fonts->register_common_callback(&g_theme_listener);
-        g_theme_callbacks_registered = true;
-    } catch (...) {
+    if (!g_cui_callbacks_registered) {
+        try {
+            static_api_ptr_t<cui::colours::manager> colours;
+            colours->register_common_callback(&g_theme_listener);
+            static_api_ptr_t<cui::fonts::manager> fonts;
+            fonts->register_common_callback(&g_theme_listener);
+            g_cui_callbacks_registered = true;
+        } catch (...) {
+        }
+    }
+    if (!g_ui_config_registered) {
+        if (auto api = ui_config_manager::tryGet(); api.is_valid()) {
+            api->add_callback(&g_theme_listener);
+            g_ui_config_registered = true;
+        }
     }
 }
 
 void uninstall_theme_callbacks() {
-    if (!g_theme_callbacks_registered) return;
+    if (g_ui_config_registered) {
+        if (auto api = ui_config_manager::tryGet(); api.is_valid())
+            api->remove_callback(&g_theme_listener);
+        g_ui_config_registered = false;
+    }
+    if (!g_cui_callbacks_registered) return;
     try {
         static_api_ptr_t<cui::colours::manager> colours;
         colours->deregister_common_callback(&g_theme_listener);
@@ -212,7 +266,7 @@ void uninstall_theme_callbacks() {
         fonts->deregister_common_callback(&g_theme_listener);
     } catch (...) {
     }
-    g_theme_callbacks_registered = false;
+    g_cui_callbacks_registered = false;
 }
 
 }  // namespace history_view

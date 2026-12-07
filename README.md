@@ -38,7 +38,7 @@ finished.
 ## Menu
 
 `View → History` — opens the history in a themed window: every recorded play
-(Started, Ended, Played, Length, Artist, Album, Title, Path), newest first, straight from the
+(Artist, Album, Title, Play Started, Play Ended, Played (s), Length, Path), newest first, straight from the
 `play_sessions` table. The same action refreshes a playlist named `History Playlist` (configurable
 via `playlist_name` in `config.ini`) with one row per play; while that playlist exists, each
 newly logged play is inserted at the top automatically.

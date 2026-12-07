@@ -5,7 +5,7 @@
 
 #include <string>
 
-DECLARE_COMPONENT_VERSION("Song Play History", "0.5.4",
+DECLARE_COMPONENT_VERSION("Song Play History", "0.5.5",
                           "Logs each play longer than a configurable threshold with start/end "
                           "time into an sqlite database, and shows the history in a panel "
                           "(<profile>/song_history/).");

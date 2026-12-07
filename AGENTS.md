@@ -26,7 +26,7 @@ the release workflow. Follow it instead of guessing.
    for ordinary fixes and small tweaks; bump the minor part only for a substantial new feature
    set, and at most once per working session. Do not bump for docs, `dist/` refreshes, CI edits
    or refactors that do not change behaviour. Never bump twice for the same change set.
-   Current version: `0.5.4` (baseline — do not raise it just to stay "current").
+   Current version: `0.5.5` (baseline — do not raise it just to stay "current").
 7. **Tags:** the repo tag stays at `0.1.1` unless the user explicitly asks for a new tag. Never
    delete or move a tag without an explicit request.
 8. **Verify in the real player** when the change is user-visible. Do not run offline compile
@@ -99,10 +99,12 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
   `cui_abi.cpp`. Avoid the CUI free functions/classes whose bodies live in SDK .cpp files
   (`cui::colours::is_dark_mode_active()`, `cui::fonts::helper`); use `cui::colours::helper` and the
   `cui::fonts::manager` inline helpers instead.
-- The view uses CUI `colour_background`/`colour_text` plus `is_dark_mode_active()` for
-  `SetWindowTheme(..., L"DarkMode_Explorer")`, and the CUI items font; column widths are stored in
-  the panel configuration (8 x `int`). Attached views are tracked in `g_entries` and reloaded with
-  `WM_APP + 0x52`; theme changes post `WM_APP + 0x53`.
+- The view prefers the core `ui_config_manager` (`ui_color_background`/`ui_color_text`,
+  `ui_font_lists`, `is_dark_mode()`) and falls back to CUI `colour_background`/`colour_text` +
+  `is_dark_mode_active()`; dark mode additionally sets `SetWindowTheme(..., L"DarkMode_Explorer")`.
+  `ui_config_callback` (`ui_colors_changed`/`ui_fonts_changed`) and the CUI callback are both
+  registered; column widths are stored in the panel configuration (8 x `int`). Attached views are
+  tracked in `g_entries` and reloaded with `WM_APP + 0x52`; theme changes post `WM_APP + 0x53`.
 - `profile\metadb.sqlite` layout: `config(key,value)`, `metadb(name,info,infoBrowse,size,
   lastModified,infoBrowseTime,lastseen,created,attribs,attribsValid,playCount,dateAdded,
   firstPlayed,lastPlayed,rating)`, `metadb_indexes(name,synced,retention)`, and per-GUID pairs
@@ -122,8 +124,9 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
   (`<profile>\song_history\config.ini`, default 5). Nothing is written before the threshold.
 - `config.ini` keys: `min_play_seconds`, `playlist_name` (default `History Playlist`); both are
   re-read at use time, no restart needed.
-- `View → History` opens a themed standalone window with the same list (Started, Ended, Played,
-  Length, Artist, Album, Title, Path), newest first, reading `play_sessions` directly. A `Song Play
+- `View → History` opens a themed standalone window with the same list (Artist, Album, Title,
+  Play Started, Play Ended, Played (s), Length, Path), newest first, reading `play_sessions`
+  directly. A `Song Play
   History` panel (category `Panels`) can be added to the Columns UI layout instead; it reloads on
   every recorded/finished play. The menu action also rebuilds the playlist named by
   `playlist_name`: one row per play (the same track repeats for every play), newest first.

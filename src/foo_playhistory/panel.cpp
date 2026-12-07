@@ -80,18 +80,31 @@ public:
     HWND get_wnd() const override { return wnd_; }
 
     void set_config(stream_reader* reader, t_size size, abort_callback& abort) override {
-        if (reader && size == sizeof(widths_)) reader->read_object(widths_, sizeof(widths_), abort);
+        if (!reader || size != sizeof(config_data)) return;
+        config_data data{};
+        reader->read_object(&data, sizeof(data), abort);
+        if (data.magic != kConfigMagic) return;
+        for (int i = 0; i < kColumnCount; ++i) widths_[i] = data.widths[i];
     }
 
     void get_config(stream_writer* writer, abort_callback& abort) const override {
-        int widths[kColumnCount];
+        config_data data{};
+        data.magic = kConfigMagic;
         for (int i = 0; i < kColumnCount; ++i)
-            widths[i] = (list_ && IsWindow(list_)) ? ListView_GetColumnWidth(list_, i) : widths_[i];
-        writer->write_object(widths, sizeof(widths), abort);
+            data.widths[i] =
+                (list_ && IsWindow(list_)) ? ListView_GetColumnWidth(list_, i) : widths_[i];
+        writer->write_object(&data, sizeof(data), abort);
     }
 
 private:
     static constexpr int kColumnCount = 8;
+    // Layout changed in 0.5.5 (columns reordered); magic makes older width blobs be ignored.
+    static constexpr uint32_t kConfigMagic = 0x50485732;
+
+    struct config_data {
+        uint32_t magic;
+        int widths[kColumnCount];
+    };
 
     static LRESULT CALLBACK wnd_proc(HWND wnd, UINT msg, WPARAM wparam, LPARAM lparam) {
         history_panel* self =
@@ -175,7 +188,7 @@ private:
     HWND list_ = nullptr;
     HBRUSH brush_ = nullptr;
     uie::window_host_ptr host_;
-    int widths_[8] = {150, 150, 80, 80, 160, 180, 260, 320};
+    int widths_[8] = {160, 180, 300, 150, 150, 80, 80, 320};
 };
 
 uie::window_factory<history_panel> g_history_panel_factory;
