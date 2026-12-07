@@ -22,10 +22,9 @@ configurable threshold. Records go to a SQLite database.
 
 ```ini
 min_play_seconds=5
-playlist_name=History Playlist
 ```
 
-Both values are re-read per playback, so edits apply without restarting.
+The value is re-read per playback, so edits apply without restarting.
 
 ## History panel
 
@@ -38,10 +37,8 @@ finished.
 ## Menu
 
 `View → History` — opens the history in a themed window: every recorded play
-(Artist, Album, Title, Play Started, Play Ended, Played (s), Length, Path), newest first, straight from the
-`play_sessions` table. The same action refreshes a playlist named `History Playlist` (configurable
-via `playlist_name` in `config.ini`) with one row per play; while that playlist exists, each
-newly logged play is inserted at the top automatically.
+(Artist, Album, Title, Play Started, Play Ended, Played (s), Length, Path), newest first, straight
+from the `play_sessions` table.
 
 ## Build
 

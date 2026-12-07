@@ -37,12 +37,6 @@ public:
     // Creates song_history folder and default config.ini if missing.
     static void ensure_initialized();
 
-    // Playlist name from config.ini; defaults to "History Playlist".
-    static std::string playlist_name();
-
-    // Paths of the most recent plays, newest first, one entry per play (duplicates kept).
-    static std::vector<std::string> recent_plays(size_t limit);
-
     // Most recent play rows, newest first, for display.
     static std::vector<PlaySession> recent_sessions(size_t limit);
 };

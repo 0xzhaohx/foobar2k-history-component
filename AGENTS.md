@@ -2,7 +2,7 @@
 
 Project: **foo_playhistory / "Song Play History"**, a foobar2000 2.x x64 component written in C++
 against the official foobar2000 SDK. It logs each track played longer than `min_play_seconds`
-into SQLite and can build a playlist from that history.
+into SQLite and shows that history in a window or a Columns UI panel.
 
 Read this file before changing anything. It records hard constraints, verified runtime facts and
 the release workflow. Follow it instead of guessing.
@@ -26,7 +26,7 @@ the release workflow. Follow it instead of guessing.
    for ordinary fixes and small tweaks; bump the minor part only for a substantial new feature
    set, and at most once per working session. Do not bump for docs, `dist/` refreshes, CI edits
    or refactors that do not change behaviour. Never bump twice for the same change set.
-   Current version: `0.5.5` (baseline — do not raise it just to stay "current").
+   Current version: `0.5.6` (baseline — do not raise it just to stay "current").
 7. **Tags:** the repo tag stays at `0.1.1` unless the user explicitly asks for a new tag. Never
    delete or move a tag without an explicit request.
 8. **Verify in the real player** when the change is user-visible. Do not run offline compile
@@ -122,15 +122,13 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
 
 - A play is recorded once per playback, when position reaches `min_play_seconds`
   (`<profile>\song_history\config.ini`, default 5). Nothing is written before the threshold.
-- `config.ini` keys: `min_play_seconds`, `playlist_name` (default `History Playlist`); both are
-  re-read at use time, no restart needed.
+- `config.ini` key: `min_play_seconds` (default 5), re-read at use time, no restart needed.
 - `View → History` opens a themed standalone window with the same list (Artist, Album, Title,
   Play Started, Play Ended, Played (s), Length, Path), newest first, reading `play_sessions`
   directly. A `Song Play
   History` panel (category `Panels`) can be added to the Columns UI layout instead; it reloads on
-  every recorded/finished play. The menu action also rebuilds the playlist named by
-  `playlist_name`: one row per play (the same track repeats for every play), newest first.
-- While that playlist exists, each newly recorded play is inserted at the top.
+  every recorded/finished play.
+- The component never creates or updates playlists; history is shown only in the window/panel.
 - No monthly `.txt` logging — SQLite is the only store.
 
 ---

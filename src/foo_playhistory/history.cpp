@@ -42,27 +42,7 @@ double read_config_number(const char* wanted, double fallback) {
     return fallback;
 }
 
-std::string read_config_string(const char* wanted, const char* fallback) {
-    std::ifstream in(config_path(), std::ios::binary);
-    if (!in) return fallback;
-    std::string line;
-    while (std::getline(in, line)) {
-        auto pos = line.find('=');
-        if (pos == std::string::npos) continue;
-        std::string key = line.substr(0, pos);
-        while (!key.empty() && (key.back() == ' ' || key.back() == '\t')) key.pop_back();
-        if (key != wanted) continue;
-        std::string value = line.substr(pos + 1);
-        while (!value.empty() && (value.back() == ' ' || value.back() == '\t' || value.back() == '\r'))
-            value.pop_back();
-        if (!value.empty()) return value;
-        return fallback;
-    }
-    return fallback;
-}
-
-std::string sql_quote(const std::string& s) {
-    std::string r;
+std::string sql_quote(const std::string& s) {    std::string r;
     r.reserve(s.size() + 2);
     for (char c : s) {
         if (c == '\'') r += '\'';
@@ -121,22 +101,6 @@ public:
                             err ? err : errmsg_(db_));
             if (err) free_(err);
         }
-    }
-
-    std::vector<std::string> recent_plays(size_t limit) {
-        std::vector<std::string> out;
-        if (!db_ || !prepare_v2_ || !step_ || !column_text_ || !finalize_) return out;
-        const std::string sql =
-            "SELECT path FROM play_sessions ORDER BY id DESC LIMIT " + std::to_string(limit);
-        void* stmt = nullptr;
-        if (prepare_v2_(db_, sql.c_str(), -1, &stmt, nullptr) != 0 || !stmt) return out;
-        constexpr int kRow = 100;
-        while (step_(stmt) == kRow) {
-            const unsigned char* text = column_text_(stmt, 0);
-            if (text) out.emplace_back(reinterpret_cast<const char*>(text));
-        }
-        finalize_(stmt);
-        return out;
     }
 
     std::vector<std::vector<std::string>> query(const std::string& sql) {
@@ -292,10 +256,6 @@ double HistoryLog::min_play_seconds() {
     return read_config_number("min_play_seconds", 5.0);
 }
 
-std::vector<std::string> HistoryLog::recent_plays(size_t limit) {
-    return sqlite_log::instance().recent_plays(limit);
-}
-
 std::vector<PlaySession> HistoryLog::recent_sessions(size_t limit) {
     std::vector<PlaySession> out;
     const auto rows = sqlite_log::instance().query(
@@ -326,10 +286,6 @@ std::string HistoryLog::now() {
     return format_time_now();
 }
 
-std::string HistoryLog::playlist_name() {
-    return read_config_string("playlist_name", "History Playlist");
-}
-
 void HistoryLog::ensure_initialized() {
     std::error_code ec;
     const auto dir = data_dir();
@@ -342,9 +298,7 @@ void HistoryLog::ensure_initialized() {
         if (out) {
             out << "# Song Play History config\n"
                 << "# min_play_seconds: a track is logged once it has been played this long\n"
-                << "min_play_seconds=5\n"
-                << "# playlist_name: name of the playlist created from View > History\n"
-                << "playlist_name=History Playlist\n";
+                << "min_play_seconds=5\n";
         }
     }
 }
