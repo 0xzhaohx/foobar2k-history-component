@@ -3,9 +3,13 @@
 #include "history.h"
 #include "historyview.h"
 
+#include <commdlg.h>
+
+#include <filesystem>
+#include <fstream>
 #include <string>
 
-DECLARE_COMPONENT_VERSION("Song Play History", "0.5.7",
+DECLARE_COMPONENT_VERSION("Song Play History", "0.5.8",
                           "Logs each play longer than a configurable threshold with start/end "
                           "time into an sqlite database, and shows the history in a panel "
                           "(<profile>/song_history/).");
@@ -55,6 +59,16 @@ LRESULT CALLBACK history_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
             history_view::apply_theme(g_history_list);
             InvalidateRect(hwnd, nullptr, TRUE);
             return 0;
+        case WM_NOTIFY: {
+            auto* header = reinterpret_cast<NMHDR*>(lparam);
+            if (header->hwndFrom == g_history_list &&
+                header->code == static_cast<UINT>(LVN_COLUMNCLICK)) {
+                auto* view = reinterpret_cast<NMLISTVIEW*>(lparam);
+                history_view::column_clicked(g_history_list, view->iSubItem);
+                return 0;
+            }
+            break;
+        }
         case WM_CLOSE:
             DestroyWindow(hwnd);
             return 0;
@@ -121,6 +135,44 @@ void show_history_window() {
 
 void close_history_window() {
     if (g_history_hwnd && IsWindow(g_history_hwnd)) DestroyWindow(g_history_hwnd);
+}
+
+// ---------------- export ----------------
+
+void export_history_txt() {
+    wchar_t path[MAX_PATH] = L"play_history.txt";
+    const HWND owner =
+        (g_history_hwnd && IsWindow(g_history_hwnd)) ? g_history_hwnd : core_api::get_main_window();
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = owner;
+    dialog.lpstrFilter = L"Text files (*.txt)\0*.txt\0All files (*.*)\0*.*\0";
+    dialog.lpstrFile = path;
+    dialog.nMaxFile = MAX_PATH;
+    dialog.lpstrDefExt = L"txt";
+    dialog.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
+    if (!GetSaveFileNameW(&dialog)) return;
+
+    const auto sessions = HistoryLog::recent_sessions(1000000);
+    std::ofstream out(std::filesystem::path(path), std::ios::binary);
+    if (!out) {
+        MessageBoxW(owner, L"Could not create the file.", L"Play History", MB_OK | MB_ICONERROR);
+        return;
+    }
+    out.write("\xEF\xBB\xBF", 3);
+    out << "Artist\tAlbum\tTitle\tPlay Started\tPlay Ended\tPlayed (s)\tLength\tPath\r\n";
+    for (const PlaySession& s : sessions) {
+        out << s.artist << '\t' << s.album << '\t' << s.title << '\t' << s.started_at << '\t'
+            << s.ended_at << '\t' << s.played_seconds << '\t' << s.length << '\t' << s.path
+            << "\r\n";
+    }
+    out.close();
+    if (!out) {
+        MessageBoxW(owner, L"Could not write the file.", L"Play History", MB_OK | MB_ICONERROR);
+        return;
+    }
+    const std::wstring saved = std::wstring(L"Exported to\n") + path;
+    MessageBoxW(owner, saved.c_str(), L"Play History", MB_OK | MB_ICONINFORMATION);
 }
 
 // ---------------- playback hooks ----------------
@@ -208,12 +260,18 @@ public:
 };
 
 static const GUID guid_menu_group = {0x9d1c7a52, 0x3b64, 0x4e0e, {0x8f, 0x21, 0x5c, 0x0a, 0x77, 0x3e, 0x91, 0xb4}};
+static const GUID guid_menu_export = {0x41e7b3c9, 0x6d28, 0x4f52, {0xa4, 0x8b, 0x19, 0x36, 0x52, 0xce, 0x7d, 0x10}};
 static const GUID guid_cmd_history = {0xc4a3f0b8, 0x27d5, 0x4a9a, {0xb6, 0x3d, 0x1e, 0x88, 0x52, 0x40, 0x9f, 0x17}};
+static const GUID guid_cmd_export = {0x7a54d0e6, 0x8c31, 0x4b79, {0x93, 0x2f, 0x6e, 0xc4, 0x05, 0x71, 0x28, 0xad}};
 
-static mainmenu_group_factory g_menu_group(guid_menu_group, mainmenu_groups::view,
-                                           mainmenu_commands::sort_priority_last);
+static mainmenu_group_popup_factory g_menu_group(guid_menu_group, mainmenu_groups::view,
+                                                 mainmenu_commands::sort_priority_last,
+                                                 "Play History");
+static mainmenu_group_popup_factory g_menu_export(guid_menu_export, guid_menu_group,
+                                                  mainmenu_commands::sort_priority_base + 1,
+                                                  "Export");
 
-class menu_commands_history : public mainmenu_commands {
+class menu_commands_open : public mainmenu_commands {
 public:
     t_uint32 get_command_count() override { return 1; }
 
@@ -228,9 +286,11 @@ public:
     }
 
     bool get_description(t_uint32, pfc::string_base& out) override {
-        out = "Show playback history";
+        out = "Open the playback history window";
         return true;
     }
+
+    t_uint32 get_sort_priority() override { return sort_priority_base; }
 
     GUID get_parent() override { return guid_menu_group; }
 
@@ -241,8 +301,37 @@ public:
     }
 };
 
+class menu_commands_export : public mainmenu_commands {
+public:
+    t_uint32 get_command_count() override { return 1; }
+
+    GUID get_command(t_uint32 index) override {
+        PFC_ASSERT(index == 0);
+        return guid_cmd_export;
+    }
+
+    void get_name(t_uint32 index, pfc::string_base& out) override {
+        PFC_ASSERT(index == 0);
+        out = "txt";
+    }
+
+    bool get_description(t_uint32, pfc::string_base& out) override {
+        out = "Export the playback history to a text file";
+        return true;
+    }
+
+    GUID get_parent() override { return guid_menu_export; }
+
+    void execute(t_uint32 index, service_ptr_t<service_base>) override {
+        PFC_ASSERT(index == 0);
+        HistoryLog::ensure_initialized();
+        export_history_txt();
+    }
+};
+
 }  // namespace
 
 FB2K_SERVICE_FACTORY(play_callback_history);
 FB2K_SERVICE_FACTORY(initquit_history);
-static mainmenu_commands_factory_t<menu_commands_history> g_menu_commands_history_factory;
+static mainmenu_commands_factory_t<menu_commands_open> g_menu_commands_open_factory;
+static mainmenu_commands_factory_t<menu_commands_export> g_menu_commands_export_factory;

@@ -5,6 +5,9 @@
 
 #include <ui_extension.h>
 
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -14,6 +17,9 @@ namespace {
 struct Entry {
     HWND owner;
     HWND list;
+    int sort_column = -1;
+    bool sort_ascending = true;
+    ULONGLONG last_click = 0;
 };
 
 const wchar_t* const kColumnNames[] = {L"Artist",       L"Album",      L"Title",  L"Play Started",
@@ -24,6 +30,81 @@ constexpr size_t kRowLimit = 1000;
 
 std::vector<Entry> g_entries;
 HFONT g_font = nullptr;
+
+Entry* find_entry(HWND list) {
+    for (Entry& entry : g_entries) {
+        if (entry.list == list) return &entry;
+    }
+    return nullptr;
+}
+
+std::string lower_ascii(std::string text) {
+    for (char& c : text) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return text;
+}
+
+double seconds_of(const std::string& text) {
+    try {
+        return std::stod(text);
+    } catch (...) {
+        return 0.0;
+    }
+}
+
+int length_seconds(const std::string& text) {
+    const auto colon = text.find(':');
+    if (colon == std::string::npos) return static_cast<int>(seconds_of(text));
+    return std::atoi(text.substr(0, colon).c_str()) * 60 +
+           std::atoi(text.substr(colon + 1).c_str());
+}
+
+const std::string& text_field(const PlaySession& s, int column) {
+    switch (column) {
+        case 0:
+            return s.artist;
+        case 1:
+            return s.album;
+        case 2:
+            return s.title;
+        case 3:
+            return s.started_at;
+        case 4:
+            return s.ended_at;
+        case 7:
+            return s.path;
+        default:
+            return s.title;
+    }
+}
+
+bool row_less(const PlaySession& a, const PlaySession& b, int column) {
+    switch (column) {
+        case 3:
+            return a.started_at < b.started_at;
+        case 4:
+            return a.ended_at < b.ended_at;
+        case 5:
+            return seconds_of(a.played_seconds) < seconds_of(b.played_seconds);
+        case 6:
+            return length_seconds(a.length) < length_seconds(b.length);
+        default:
+            return lower_ascii(text_field(a, column)) < lower_ascii(text_field(b, column));
+    }
+}
+
+void update_sort_indicator(const Entry& entry) {
+    const HWND header = ListView_GetHeader(entry.list);
+    if (!header) return;
+    for (int i = 0; i < kColumnCount; ++i) {
+        HDITEMW item{};
+        item.mask = HDI_FORMAT;
+        if (!Header_GetItem(header, i, &item)) continue;
+        item.fmt &= ~(HDF_SORTUP | HDF_SORTDOWN);
+        if (i == entry.sort_column)
+            item.fmt |= entry.sort_ascending ? HDF_SORTUP : HDF_SORTDOWN;
+        Header_SetItem(header, i, &item);
+    }
+}
 
 std::wstring to_wide(const std::string& s) {
     if (s.empty()) return {};
@@ -133,7 +214,7 @@ bool g_ui_config_registered = false;
 HWND create_list(HWND parent) {
     const HWND list = CreateWindowExW(0, WC_LISTVIEWW, L"",
                                       WS_CHILD | WS_VISIBLE | LVS_REPORT | LVS_SINGLESEL |
-                                          LVS_SHOWSELALWAYS | LVS_NOSORTHEADER,
+                                          LVS_SHOWSELALWAYS,
                                       0, 0, 0, 0, parent, nullptr, core_api::get_my_instance(),
                                       nullptr);
     if (!list) return nullptr;
@@ -154,7 +235,15 @@ void fill(HWND list) {
     if (!list || !IsWindow(list)) return;
     SendMessageW(list, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(list);
-    const auto sessions = HistoryLog::recent_sessions(kRowLimit);
+    auto sessions = HistoryLog::recent_sessions(kRowLimit);
+    if (const Entry* entry = find_entry(list); entry && entry->sort_column >= 0) {
+        const int column = entry->sort_column;
+        const bool ascending = entry->sort_ascending;
+        std::stable_sort(sessions.begin(), sessions.end(),
+                         [column, ascending](const PlaySession& a, const PlaySession& b) {
+                             return ascending ? row_less(a, b, column) : row_less(b, a, column);
+                         });
+    }
     for (size_t i = 0; i < sessions.size(); ++i) {
         const PlaySession& s = sessions[i];
         const std::wstring artist = to_wide(s.artist);
@@ -181,6 +270,22 @@ void fill(HWND list) {
     }
     SendMessageW(list, WM_SETREDRAW, TRUE, 0);
     InvalidateRect(list, nullptr, TRUE);
+}
+
+void column_clicked(HWND list, int column) {
+    Entry* entry = find_entry(list);
+    if (!entry || column < 0 || column >= kColumnCount) return;
+    const ULONGLONG now = GetTickCount64();
+    if (entry->last_click && now - entry->last_click < GetDoubleClickTime()) return;
+    entry->last_click = now;
+    if (entry->sort_column == column)
+        entry->sort_ascending = !entry->sort_ascending;
+    else {
+        entry->sort_column = column;
+        entry->sort_ascending = true;
+    }
+    update_sort_indicator(*entry);
+    fill(list);
 }
 
 void apply_theme(HWND list) {

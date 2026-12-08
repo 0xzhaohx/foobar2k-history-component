@@ -36,9 +36,13 @@ finished.
 
 ## Menu
 
-`View → Open History` — opens the history in a themed window: every recorded play
+`View → Play History → Open History` — opens the history in a themed window: every recorded play
 (Artist, Album, Title, Play Started, Play Ended, Played (s), Length, Path), newest first, straight
-from the `play_sessions` table.
+from the `play_sessions` table. Click a column header to sort; clicking the same header again
+reverses the order and an arrow marks the active column.
+
+`View → Play History → Export → txt` — saves the whole history as a UTF-8 text file (tab-separated
+columns) through a standard Save dialog; txt is currently the only export format.
 
 ## Build
 

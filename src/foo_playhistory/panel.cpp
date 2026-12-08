@@ -139,6 +139,16 @@ private:
                 case history_view::kThemeMessage:
                     self->apply_theme();
                     return 0;
+                case WM_NOTIFY: {
+                    auto* header = reinterpret_cast<NMHDR*>(lparam);
+                    if (header->hwndFrom == self->list_ &&
+                        header->code == static_cast<UINT>(LVN_COLUMNCLICK)) {
+                        auto* view = reinterpret_cast<NMLISTVIEW*>(lparam);
+                        history_view::column_clicked(self->list_, view->iSubItem);
+                        return 0;
+                    }
+                    break;
+                }
                 case WM_NCDESTROY:
                     self->on_destroyed();
                     break;

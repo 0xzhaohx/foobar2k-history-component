@@ -17,6 +17,10 @@ HWND create_list(HWND parent);
 // Reloads all rows straight from play_sessions, newest first.
 void fill(HWND list);
 
+// Handles a header click: toggles the sort of that column and reloads the rows.
+// Clicks within the double-click time are treated as one click.
+void column_clicked(HWND list, int column);
+
 // Applies Columns UI colours, font and dark mode to the list.
 void apply_theme(HWND list);
 
