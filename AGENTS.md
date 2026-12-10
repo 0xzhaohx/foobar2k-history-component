@@ -40,7 +40,7 @@ the release workflow. Follow it instead of guessing.
 
 | Item | Value |
 | --- | --- |
-| Repo root | `D:\home\zhaohongxing\workspace\c\foobar2k-history-component` |
+| Repo root | the folder containing this AGENTS.md |
 | foobar2000 | 2.1.2 x64 portable, `D:\opt\foobar2000` |
 | Profile | `D:\opt\foobar2000\profile` (portable_mode_enabled) |
 | Components | `D:\opt\foobar2000\user-components-x64` |
