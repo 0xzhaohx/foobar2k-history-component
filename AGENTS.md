@@ -26,7 +26,7 @@ the release workflow. Follow it instead of guessing.
    for ordinary fixes and small tweaks; bump the minor part only for a substantial new feature
    set, and at most once per working session. Do not bump for docs, `dist/` refreshes, CI edits
    or refactors that do not change behaviour. Never bump twice for the same change set.
-   Current version: `0.5.8` (baseline — do not raise it just to stay "current").
+   Current version: `0.6.0` (baseline — do not raise it just to stay "current").
 7. **Tags:** the repo tag stays at `0.1.1` unless the user explicitly asks for a new tag. Never
    delete or move a tag without an explicit request.
 8. **Verify in the real player** when the change is user-visible. Do not run offline compile
@@ -125,10 +125,16 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
 - `config.ini` key: `min_play_seconds` (default 5), re-read at use time, no restart needed.
 - `View → Play History` is a popup group: `Open History` opens a themed standalone window with the
   list (Artist, Album, Title, Play Started, Play Ended, Played (s), Length, Path), newest first,
-  reading `play_sessions` directly; `Export → txt` writes the same rows to a UTF-8 (BOM)
-  tab-separated file chosen in a Save dialog (`comdlg32.lib`). A `Song Play
+  reading `play_sessions` directly. `Export → TXT` writes the same rows to a UTF-8 (BOM)
+  tab-separated file; `Export → CSV` writes UTF-8 (BOM) RFC 4180 CSV, both through a Save dialog
+  (`comdlg32.lib`). `Import → CSV` reads such a file back: rows are inserted with path + started_at
+  dedupe (`INSERT ... WHERE NOT EXISTS`), so re-importing does not duplicate. A `Song Play
   History` panel (category `Panels`) can be added to the Columns UI layout instead; it reloads on
   every recorded/finished play.
+- The view loads incrementally: 1000 newest rows first, then +500 each time the list is scrolled
+  to the bottom (ListView subclass on WM_VSCROLL/WM_MOUSEWHEEL/WM_KEYDOWN), requesting `LIMIT
+  loaded + 1` to know whether more exist; scroll position is restored after each growth. Column
+  sorting still reorders the loaded rows in memory.
 - Header clicks sort the in-memory rows (`column_clicked`); repeat clicks toggle asc/desc, clicks
   inside `GetDoubleClickTime()` count once, and `HDF_SORTUP`/`HDF_SORTDOWN` marks the column.
   Sorting is not persisted.

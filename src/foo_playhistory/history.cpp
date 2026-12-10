@@ -51,6 +51,32 @@ std::string sql_quote(const std::string& s) {    std::string r;
     return r;
 }
 
+// Parses the "m:ss" Length shown in the view (or plain seconds) back to whole seconds.
+// Returns -1 when the text is empty or unparsable.
+int length_to_seconds(const std::string& text) {
+    if (text.empty()) return -1;
+    try {
+        const auto colon = text.find(':');
+        if (colon == std::string::npos) return static_cast<int>(std::stod(text));
+        return std::stoi(text.substr(0, colon)) * 60 + std::stoi(text.substr(colon + 1));
+    } catch (...) {
+        return -1;
+    }
+}
+
+// SQL fragment for a REAL column: the number, or NULL when empty/unparsable.
+std::string number_or_null(const std::string& text) {
+    if (text.empty()) return "NULL";
+    try {
+        size_t used = 0;
+        const double value = std::stod(text, &used);
+        if (used != text.size()) return "NULL";
+        return std::to_string(value);
+    } catch (...) {
+        return "NULL";
+    }
+}
+
 // Writes play rows to <profile>\song_history\song_history.sqlite using the sqlite3.dll
 // that ships with foobar2000 (already loaded in-process, so LoadLibrary just refcounts it).
 class sqlite_log {
@@ -66,6 +92,7 @@ public:
     using finalize_fn = int (*)(void*);
     using last_insert_rowid_fn = long long (*)(void*);
     using column_count_fn = int (*)(void*);
+    using changes_fn = int (*)(void*);
 
     static sqlite_log& instance() {
         static sqlite_log log;
@@ -124,6 +151,39 @@ public:
         return rows;
     }
 
+    // Inserts rows that are not already present (same path + started_at); returns inserted count.
+    size_t import_rows(const std::vector<PlaySession>& sessions) {
+        if (!db_) return 0;
+        size_t inserted = 0;
+        exec_(db_, "BEGIN", nullptr, nullptr, nullptr);
+        for (const PlaySession& s : sessions) {
+            if (s.started_at.empty()) continue;
+            const int seconds = length_to_seconds(s.length);
+            const std::string duration =
+                seconds >= 0 ? std::to_string(seconds) : std::string("NULL");
+            const std::string ended =
+                s.ended_at.empty() ? std::string("NULL") : "'" + sql_quote(s.ended_at) + "'";
+            const std::string sql =
+                "INSERT INTO play_sessions(path,artist,album,title,duration,started_at,ended_at,"
+                "played_seconds) SELECT '" +
+                sql_quote(s.path) + "','" + sql_quote(s.artist) + "','" + sql_quote(s.album) +
+                "','" + sql_quote(s.title) + "'," + duration + ",'" + sql_quote(s.started_at) +
+                "'," + ended + "," + number_or_null(s.played_seconds) +
+                " WHERE NOT EXISTS(SELECT 1 FROM play_sessions WHERE path='" + sql_quote(s.path) +
+                "' AND started_at='" + sql_quote(s.started_at) + "')";
+            char* err = nullptr;
+            if (exec_(db_, sql.c_str(), nullptr, nullptr, &err) != 0) {
+                console::printf("[Song Play History] sqlite import failed: %s",
+                                err ? err : errmsg_(db_));
+                if (err) free_(err);
+                continue;
+            }
+            if (changes_) inserted += static_cast<size_t>(changes_(db_));
+        }
+        exec_(db_, "COMMIT", nullptr, nullptr, nullptr);
+        return inserted;
+    }
+
 private:
     sqlite_log() {
         HMODULE mod = LoadLibraryW(L"sqlite3.dll");
@@ -143,6 +203,7 @@ private:
         last_insert_rowid_ =
             reinterpret_cast<last_insert_rowid_fn>(GetProcAddress(mod, "sqlite3_last_insert_rowid"));
         column_count_ = reinterpret_cast<column_count_fn>(GetProcAddress(mod, "sqlite3_column_count"));
+        changes_ = reinterpret_cast<changes_fn>(GetProcAddress(mod, "sqlite3_changes"));
         if (!open_v2_ || !close_ || !exec_ || !errmsg_ || !free_) {
             console::printf("[Song Play History] sqlite3.dll exports incomplete, sqlite logging disabled");
             return;
@@ -241,6 +302,7 @@ private:
     finalize_fn finalize_ = nullptr;
     last_insert_rowid_fn last_insert_rowid_ = nullptr;
     column_count_fn column_count_ = nullptr;
+    changes_fn changes_ = nullptr;
 };
 
 }  // namespace
@@ -313,4 +375,10 @@ long long HistoryLog::record(const std::string& started_at, const std::string& a
 
 void HistoryLog::finish(long long id, double played_seconds) {
     sqlite_log::instance().finish(id, now(), played_seconds);
+}
+
+size_t HistoryLog::import_sessions(const std::vector<PlaySession>& sessions) {
+    std::error_code ec;
+    std::filesystem::create_directories(data_dir(), ec);
+    return sqlite_log::instance().import_rows(sessions);
 }

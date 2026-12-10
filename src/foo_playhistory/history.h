@@ -39,4 +39,8 @@ public:
 
     // Most recent play rows, newest first, for display.
     static std::vector<PlaySession> recent_sessions(size_t limit);
+
+    // Inserts imported rows; rows already stored (same path + started_at) are skipped.
+    // Returns how many rows were actually inserted.
+    static size_t import_sessions(const std::vector<PlaySession>& sessions);
 };

@@ -39,10 +39,18 @@ finished.
 `View → Play History → Open History` — opens the history in a themed window: every recorded play
 (Artist, Album, Title, Play Started, Play Ended, Played (s), Length, Path), newest first, straight
 from the `play_sessions` table. Click a column header to sort; clicking the same header again
-reverses the order and an arrow marks the active column.
+reverses the order and an arrow marks the active column. The window loads the newest 1000 rows
+first, then adds 500 more each time you scroll to the bottom, until every row is shown.
 
-`View → Play History → Export → txt` — saves the whole history as a UTF-8 text file (tab-separated
-columns) through a standard Save dialog; txt is currently the only export format.
+`View → Play History → Export → TXT` — saves the whole history as a UTF-8 text file (tab-separated
+columns) through a standard Save dialog.
+
+`View → Play History → Export → CSV` — saves the whole history as UTF-8 CSV (RFC 4180 quoting)
+with the same columns.
+
+`View → Play History → Import → CSV` — reads a CSV file previously exported here (or with the same
+header names) and adds its rows. Rows already present — same path and start time — are skipped, so
+re-importing the same file does not duplicate anything.
 
 ## Build
 

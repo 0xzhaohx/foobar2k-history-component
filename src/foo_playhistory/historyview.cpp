@@ -20,13 +20,20 @@ struct Entry {
     int sort_column = -1;
     bool sort_ascending = true;
     ULONGLONG last_click = 0;
+    size_t loaded;
+    bool has_more = false;
+    bool loading = false;
 };
 
 const wchar_t* const kColumnNames[] = {L"Artist",       L"Album",      L"Title",  L"Play Started",
                                        L"Play Ended",   L"Played (s)", L"Length", L"Path"};
 const int kColumnWidths[] = {160, 180, 300, 150, 150, 80, 80, 320};
 constexpr int kColumnCount = static_cast<int>(sizeof(kColumnNames) / sizeof(kColumnNames[0]));
-constexpr size_t kRowLimit = 1000;
+// Rows shown at once grow by kPageSize whenever the list is scrolled to the bottom,
+// so opening the window stays fast even with a very long history.
+constexpr size_t kInitialRows = 1000;
+constexpr size_t kPageSize = 500;
+constexpr UINT_PTR kListSubclassId = 0x5057;
 
 std::vector<Entry> g_entries;
 HFONT g_font = nullptr;
@@ -231,12 +238,31 @@ HWND create_list(HWND parent) {
     return list;
 }
 
-void fill(HWND list) {
+void fill_impl(HWND list, bool preserve_scroll) {
     if (!list || !IsWindow(list)) return;
+    Entry* entry = find_entry(list);
+    const size_t loaded = entry ? entry->loaded : kInitialRows;
+
+    // Remember which row is at the visual top so growing the list keeps the view in place.
+    int saved_top = -1;
+    int saved_y = 0;
+    if (preserve_scroll) {
+        saved_top = ListView_GetTopIndex(list);
+        RECT rc{};
+        if (saved_top < 0 || !ListView_GetItemRect(list, saved_top, &rc, LVIR_BOUNDS))
+            saved_top = -1;
+        else
+            saved_y = rc.top;
+    }
+
     SendMessageW(list, WM_SETREDRAW, FALSE, 0);
     ListView_DeleteAllItems(list);
-    auto sessions = HistoryLog::recent_sessions(kRowLimit);
-    if (const Entry* entry = find_entry(list); entry && entry->sort_column >= 0) {
+    // Ask for one row more than currently shown to learn whether more rows exist.
+    auto sessions = HistoryLog::recent_sessions(loaded + 1);
+    const bool has_more = sessions.size() > loaded;
+    if (has_more) sessions.resize(loaded);
+    if (entry) entry->has_more = has_more;
+    if (entry && entry->sort_column >= 0) {
         const int column = entry->sort_column;
         const bool ascending = entry->sort_ascending;
         std::stable_sort(sessions.begin(), sessions.end(),
@@ -269,7 +295,50 @@ void fill(HWND list) {
         ListView_SetItemText(list, row, 7, const_cast<wchar_t*>(path.c_str()));
     }
     SendMessageW(list, WM_SETREDRAW, TRUE, 0);
+
+    // Put the remembered row back where it was. Rows only grow at the bottom in the
+    // default newest-first order, so this restores the exact scroll position.
+    if (saved_top >= 0 && saved_top < ListView_GetItemCount(list)) {
+        RECT rc{};
+        if (ListView_GetItemRect(list, saved_top, &rc, LVIR_BOUNDS)) {
+            const int delta = rc.top - saved_y;
+            if (delta != 0) ListView_Scroll(list, 0, delta);
+        }
+    }
     InvalidateRect(list, nullptr, TRUE);
+}
+
+void maybe_load_more(HWND list) {
+    Entry* entry = find_entry(list);
+    if (!entry || !entry->has_more || entry->loading) return;
+    const int count = ListView_GetItemCount(list);
+    if (count <= 0) return;
+    const int top = ListView_GetTopIndex(list);
+    const int per_page = ListView_GetCountPerPage(list);
+    if (top < 0 || top + per_page < count) return;
+    entry->loading = true;
+    entry->loaded += kPageSize;
+    fill_impl(list, true);
+    entry->loading = false;
+}
+
+LRESULT CALLBACK list_subclass_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam, UINT_PTR,
+                                    DWORD_PTR) {
+    const LRESULT result = DefSubclassProc(hwnd, msg, wparam, lparam);
+    switch (msg) {
+        case WM_VSCROLL:
+        case WM_MOUSEWHEEL:
+        case WM_KEYDOWN:
+            maybe_load_more(hwnd);
+            break;
+        default:
+            break;
+    }
+    return result;
+}
+
+void fill(HWND list) {
+    fill_impl(list, false);
 }
 
 void column_clicked(HWND list, int column) {
@@ -315,7 +384,10 @@ COLORREF background_color() {
 void attach(HWND owner, HWND list) {
     if (!owner || !list) return;
     detach(owner);
-    g_entries.push_back(Entry{owner, list});
+    Entry entry{owner, list};
+    entry.loaded = kInitialRows;
+    g_entries.push_back(entry);
+    SetWindowSubclass(list, list_subclass_proc, kListSubclassId, 0);
     apply_theme(list);
     fill(list);
 }
@@ -323,6 +395,8 @@ void attach(HWND owner, HWND list) {
 void detach(HWND owner) {
     for (auto it = g_entries.begin(); it != g_entries.end(); ++it) {
         if (it->owner == owner) {
+            if (it->list && IsWindow(it->list))
+                RemoveWindowSubclass(it->list, list_subclass_proc, kListSubclassId);
             g_entries.erase(it);
             return;
         }
