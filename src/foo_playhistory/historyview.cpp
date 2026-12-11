@@ -583,14 +583,17 @@ LRESULT custom_draw(HWND, NMLVCUSTOMDRAW* draw) {
         return CDRF_NOTIFYITEMDRAW;
     }
     if (draw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
+        // clrText/clrTextBk are not reset for each item, so set both for every row. Writing them
+        // only for the selected row lets the selection colours stick to the following rows and the
+        // whole list ends up painted in the selection colour.
         if ((draw->nmcd.uItemState & CDIS_SELECTED) != 0) {
             draw->clrTextBk = g_draw_theme.selection_background;
             draw->clrText = g_draw_theme.selection_text;
-            // Apply the row colours in this same draw pass. Returning CDRF_DODEFAULT makes the
-            // ListView paint the stock highlight first and overpaint it, which flashes the system
-            // selection colour the first time a row is selected.
-            return CDRF_NEWFONT;
+        } else {
+            draw->clrTextBk = g_draw_theme.background;
+            draw->clrText = g_draw_theme.text;
         }
+        return CDRF_NEWFONT;
     }
     return CDRF_DODEFAULT;
 }

@@ -27,7 +27,7 @@ the release workflow. Follow it instead of guessing.
    for ordinary fixes and small tweaks; bump the minor part only for a substantial new feature
    set, and at most once per working session. Do not bump for docs, `dist/` refreshes, CI edits
    or refactors that do not change behaviour. Never bump twice for the same change set.
-   Current version: `0.6.5` (baseline — do not raise it just to stay "current").
+   Current version: `0.6.6` (baseline — do not raise it just to stay "current").
 7. **Tags:** the repo tag stays at `0.1.1` unless the user explicitly asks for a new tag. Never
    delete or move a tag without an explicit request.
 8. **Verify in the real player** when the change is user-visible. Do not run offline compile
@@ -155,9 +155,13 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
   `play_start(track_command_play)`, which only restarts the current track and plays the wrong song.
   Before switching, `restart_playback_session()` finalises the current session, so a replayed track
   is logged again once it passes the threshold. There is no file-existence check (deliberate).
-- The selected row is custom-drawn with `ui_color_highlight` background and a contrast text colour
-  (see above), so the highlighted row matches the playlist's orange selection instead of the stock
-  system highlight or the darker `ui_color_selection` value.
+- Rows are custom-drawn (`CDDS_ITEMPREPAINT`, `CDRF_NEWFONT`): the selected row uses the
+  `ui_color_highlight` background plus a contrast text colour (see above) so it matches the
+  playlist's orange selection instead of the stock system highlight or the darker
+  `ui_color_selection` value; other rows use the background/text colours. **Both `clrText` and
+  `clrTextBk` are written for every item** — `NMLVCUSTOMDRAW` does not reset them between items, so
+  setting them only for the selected row makes those colours stick to the following rows and the
+  whole list turns orange.
 - Apart from the double-click switch above, the component never creates or updates playlists; the
   history itself is shown only in the window/panel.
 - No monthly `.txt` logging — SQLite is the only store.
