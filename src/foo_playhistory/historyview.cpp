@@ -457,6 +457,10 @@ LRESULT custom_draw(HWND, NMLVCUSTOMDRAW* draw) {
         if ((draw->nmcd.uItemState & CDIS_SELECTED) != 0) {
             draw->clrTextBk = g_draw_theme.selection_background;
             draw->clrText = g_draw_theme.selection_text;
+            // Apply the row colours in this same draw pass. Returning CDRF_DODEFAULT makes the
+            // ListView paint the stock highlight first and overpaint it, which flashes the system
+            // selection colour the first time a row is selected.
+            return CDRF_NEWFONT;
         }
     }
     return CDRF_DODEFAULT;
