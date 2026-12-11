@@ -594,6 +594,39 @@ void activate(HWND list, int item) {
     manager->playlist_execute_default_action(playlist, index);
 }
 
+// The themed ListView paints the actually selected row itself (inactive grey highlight) and
+// ignores clrTextBk for it, so the selected row is drawn by hand: fill the row with the highlight
+// colour and draw the cell text, then skip the default painting for that item.
+void draw_selected_row(HWND list, NMLVCUSTOMDRAW* draw) {
+    HDC hdc = draw->nmcd.hdc;
+    const int index = static_cast<int>(draw->nmcd.dwItemSpec);
+    RECT row{};
+    if (!ListView_GetItemRect(list, index, &row, LVIR_BOUNDS)) return;
+
+    HBRUSH brush = CreateSolidBrush(g_draw_theme.selection_background);
+    FillRect(hdc, &row, brush);
+    DeleteObject(brush);
+
+    HFONT old_font = nullptr;
+    if (g_font) old_font = static_cast<HFONT>(SelectObject(hdc, g_font));
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, g_draw_theme.selection_text);
+
+    int left = row.left;
+    for (int sub = 0; sub < kColumnCount; ++sub) {
+        const int width = ListView_GetColumnWidth(list, sub);
+        RECT cell{left + 4, row.top, left + width - 4, row.bottom};
+        wchar_t text[1024]{};
+        ListView_GetItemText(list, index, sub, text, 1024);
+        const UINT flags = DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX |
+                           ((sub == 5 || sub == 6) ? DT_RIGHT : DT_LEFT);
+        DrawTextW(hdc, text, -1, &cell, flags);
+        left += width;
+    }
+
+    if (old_font) SelectObject(hdc, old_font);
+}
+
 LRESULT custom_draw(HWND list, NMLVCUSTOMDRAW* draw) {
     if (draw->nmcd.dwDrawStage == CDDS_PREPAINT) {
         g_draw_theme = current_theme();
@@ -622,9 +655,9 @@ LRESULT custom_draw(HWND list, NMLVCUSTOMDRAW* draw) {
         return CDRF_NOTIFYITEMDRAW;
     }
     if (draw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
-        // clrText/clrTextBk are not reset for each item, so set both for every row. Writing them
-        // only for the selected row lets the selection colours stick to the following rows and the
-        // whole list ends up painted in the selection colour.
+        // Do not trust uItemState here: with LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER the control
+        // reports CDIS_SELECTED for every item, which painted the whole list in the selection
+        // colours. Ask the control which item is actually selected instead.
         const int index = static_cast<int>(draw->nmcd.dwItemSpec);
         const bool selected =
             (ListView_GetItemState(list, index, LVIS_SELECTED) & LVIS_SELECTED) != 0;
@@ -639,12 +672,11 @@ LRESULT custom_draw(HWND list, NMLVCUSTOMDRAW* draw) {
             ++logged;
         }
         if (selected) {
-            draw->clrTextBk = g_draw_theme.selection_background;
-            draw->clrText = g_draw_theme.selection_text;
-        } else {
-            draw->clrTextBk = g_draw_theme.background;
-            draw->clrText = g_draw_theme.text;
+            draw_selected_row(list, draw);
+            return CDRF_SKIPDEFAULT;
         }
+        draw->clrTextBk = g_draw_theme.background;
+        draw->clrText = g_draw_theme.text;
         return CDRF_NEWFONT;
     }
     return CDRF_DODEFAULT;
