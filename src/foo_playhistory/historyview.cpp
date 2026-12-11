@@ -150,12 +150,6 @@ struct Theme {
 // Theme queried once per paint cycle so custom draw does not hit the UI services per row.
 Theme g_draw_theme;
 
-COLORREF query_colour(ui_config_manager::ptr& api, const GUID& what, int sys_index) {
-    t_ui_color value = 0;
-    if (api->query_color(what, value)) return value;
-    return api->getSysColor(sys_index);
-}
-
 // Readable text colour for an arbitrary selection background.
 COLORREF contrast_text(COLORREF background) {
     const int luminance = (GetRValue(background) * 299 + GetGValue(background) * 587 +
@@ -173,11 +167,11 @@ COLORREF blend_colour(COLORREF a, COLORREF b, int percent_a) {
                (GetBValue(a) * percent_a + GetBValue(b) * percent_b) / 100);
 }
 
-// Colours of the active UI. Columns UI implements ui_config_manager, but it reports the Columns UI
-// scheme rather than the foobar2000 theme file, so querying it gave a body colour that did not
-// match the playlist. The playlist body/selection follow the theme file (profile\theme.fth), which
-// stores colours keyed by the ui_color_* GUIDs (ui_element.h). Read it directly, falling back to
-// ui_config_manager then the Columns UI helper only when the file is missing.
+// Where the playlist's colours come from depends on the theme. With the light Columns UI scheme
+// every ui_color_* is unset and only cui::colours carries the live colours; with a dark scheme the
+// ui_colors are set and match the playlist while cui::colours keeps stale light values. So use
+// cui::colours as the base and let every ui_color_* that is actually set override it per colour.
+// theme.fth (profile\theme.fth) is only read when neither service is available.
 namespace {
 
 struct ThemeFileColors {
@@ -244,54 +238,48 @@ const ThemeFileColors& theme_file_colors() {
 
 Theme current_theme() {
     Theme theme;
-    // Columns UI playlists take their colours from cui::colours, not from theme.fth. Read that
-    // source first so the history list matches the playlist the user actually sees; theme.fth
-    // remains a fallback for Default UI or when the Columns UI colours are unavailable.
+    bool have_cui = false;
     try {
         cui::colours::helper colours;
         theme.background = colours.get_colour(cui::colours::colour_background);
         theme.text = colours.get_colour(cui::colours::colour_text);
         theme.selection_background = colours.get_colour(cui::colours::colour_selection_background);
         theme.selection_text = colours.get_colour(cui::colours::colour_selection_text);
-        theme.dark = contrast_text(theme.background) == RGB(255, 255, 255);
-        return theme;
+        have_cui = true;
     } catch (...) {
     }
-    const ThemeFileColors& tf = theme_file_colors();
-    if (tf.has_background && tf.has_text) {
-        theme.background = tf.background;
-        theme.text = tf.text;
-        if (tf.has_highlight)
-            theme.selection_background = tf.highlight;
-        else if (tf.has_selection)
-            theme.selection_background = tf.selection;
-        theme.selection_text = contrast_text(theme.selection_background);
-        theme.dark = contrast_text(theme.background) == RGB(255, 255, 255);
-        return theme;
-    }
+
+    bool have_api = false;
     if (auto api = ui_config_manager::tryGet(); api.is_valid()) {
-        theme.background = query_colour(api, ui_color_background, COLOR_WINDOW);
-        theme.text = query_colour(api, ui_color_text, COLOR_WINDOWTEXT);
+        have_api = true;
         t_ui_color value = 0;
-        if (api->query_color(ui_color_highlight, value))
+        if (api->query_color(ui_color_background, value)) theme.background = value;
+        if (api->query_color(ui_color_text, value)) theme.text = value;
+        bool selection_from_api = false;
+        if (api->query_color(ui_color_highlight, value)) {
             theme.selection_background = value;
-        else if (api->query_color(ui_color_selection, value))
+            selection_from_api = true;
+        } else if (api->query_color(ui_color_selection, value)) {
             theme.selection_background = value;
-        else
-            theme.selection_background = api->getSysColor(COLOR_HIGHLIGHT);
-        theme.selection_text = contrast_text(theme.selection_background);
-        theme.dark = api->is_dark_mode();
-        return theme;
+            selection_from_api = true;
+        }
+        if (selection_from_api) theme.selection_text = contrast_text(theme.selection_background);
     }
-    try {
-        cui::colours::helper colours;
-        theme.background = colours.get_colour(cui::colours::colour_background);
-        theme.text = colours.get_colour(cui::colours::colour_text);
-        theme.selection_background = colours.get_colour(cui::colours::colour_selection_background);
-        theme.selection_text = colours.get_colour(cui::colours::colour_selection_text);
-        theme.dark = colours.is_dark_mode_active();
-    } catch (...) {
+
+    if (!have_cui && !have_api) {
+        const ThemeFileColors& tf = theme_file_colors();
+        if (tf.has_background && tf.has_text) {
+            theme.background = tf.background;
+            theme.text = tf.text;
+            if (tf.has_highlight)
+                theme.selection_background = tf.highlight;
+            else if (tf.has_selection)
+                theme.selection_background = tf.selection;
+            theme.selection_text = contrast_text(theme.selection_background);
+        }
     }
+
+    theme.dark = contrast_text(theme.background) == RGB(255, 255, 255);
     return theme;
 }
 

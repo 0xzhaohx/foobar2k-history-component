@@ -27,7 +27,7 @@ the release workflow. Follow it instead of guessing.
    for ordinary fixes and small tweaks; bump the minor part only for a substantial new feature
    set, and at most once per working session. Do not bump for docs, `dist/` refreshes, CI edits
    or refactors that do not change behaviour. Never bump twice for the same change set.
-   Current version: `0.6.9` (baseline — do not raise it just to stay "current").
+   Current version: `0.6.11` (baseline — do not raise it just to stay "current").
 7. **Tags:** the repo tag stays at `0.1.1` unless the user explicitly asks for a new tag. Never
    delete or move a tag without an explicit request.
 8. **Verify in the real player** when the change is user-visible. Do not run offline compile
@@ -100,17 +100,22 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
   `cui_abi.cpp`. Avoid the CUI free functions/classes whose bodies live in SDK .cpp files
   (`cui::colours::is_dark_mode_active()`, `cui::fonts::helper`); use `cui::colours::helper` and the
   `cui::fonts::manager` inline helpers instead.
-- Under **Columns UI** the playlist body/selection follow the Columns UI colour scheme, not
-  `profile\theme.fth`: `cui::colours::helper` reports the same colours the playlist is drawn with
-  (verified 2026-12-11: both the playlist and theme_debug showed a #CEEACA background). So the view
-  reads `cui::colours::helper` (`colour_background`, `colour_text`, `colour_selection_background`,
-  `colour_selection_text`) first and derives `dark` from the background contrast. **Do NOT make
-  `theme.fth` the primary source under Columns UI — it reports the Default-UI theme (black body /
-  orange #FF8000 highlight) and produced a black list against a light-green playlist, the exact
-  mismatch that was reported as a colour bug.** Fall back to `theme.fth` (colours keyed by the
-  `ui_color_*` GUIDs (`ui_element.h`) as `GUID(16 bytes, little-endian) + u32 COLORREF(0x00BBGGRR)`,
-  re-read when its mtime changes), then `ui_config_manager`, only when the CUI colours are
-  unavailable. Resolved colours are dumped to `profile\song_history\theme_debug.txt` on
+- Colour source is a **per-colour merge**, because neither service is right on its own (measured
+  2026-12-11). Light Columns UI scheme: every `ui_color_*` query is **unset** and
+  `cui::colours::helper` carries the live playlist colours (e.g. `#CEEACA`). Dark scheme: the
+  `ui_color_*` values **are** set and match the playlist (`#000000`/`#FFFFFF`/`#FF8000`), while
+  `cui::colours::helper` keeps the stale light scheme (`#CEEACA`/`#0078D7`) and `theme.fth` holds a
+  stale black/orange theme. So `current_theme()` starts from `cui::colours::helper`
+  (`colour_background`, `colour_text`, `colour_selection_background`, `colour_selection_text`),
+  then lets each `ui_config_manager::query_color` that **succeeds** override its colour
+  (`ui_color_background`, `ui_color_text`, `ui_color_highlight` else `ui_color_selection`); when the
+  selection comes from `ui_config_manager` its text colour is set by `contrast_text`, otherwise the
+  CUI selection text is kept. `theme.fth` (colours keyed by the `ui_color_*` GUIDs
+  (`ui_element.h`) as `GUID(16 bytes, little-endian) + u32 COLORREF(0x00BBGGRR)`, re-read when its
+  mtime changes) is read only when neither service is available. `dark` is always derived from
+  `contrast_text(background)`. Do **not** make either source unconditionally primary — CUI-first
+  gave black text schemes on dark themes and `theme.fth`-first gave a black list against the
+  light-green playlist. Resolved colours are dumped to `profile\song_history\theme_debug.txt` on
   attach/theme change for diagnosis. Dark mode additionally sets `SetWindowTheme(...,
   L"DarkMode_Explorer")`.
   `ui_config_callback` (`ui_colors_changed`/`ui_fonts_changed`) and the CUI callback are both
