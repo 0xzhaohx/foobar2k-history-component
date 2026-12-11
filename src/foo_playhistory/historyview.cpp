@@ -152,29 +152,26 @@ COLORREF query_colour(ui_config_manager::ptr& api, const GUID& what, int sys_ind
     return api->getSysColor(sys_index);
 }
 
-// Colours of the active UI (Columns UI maps these to its theme and dark mode).
+// Colours of the active UI. Columns UI draws the playlist with cui::colours::helper, so read the
+// same helper values (global scheme = the user's CUI theme) to make the history list match the
+// main interface. ui_config_manager returns a different, unrelated palette under CUI, so it is
+// only a fallback for when Columns UI is not present.
 Theme current_theme() {
     Theme theme;
+    try {
+        cui::colours::helper colours;
+        theme.background = colours.get_colour(cui::colours::colour_background);
+        theme.text = colours.get_colour(cui::colours::colour_text);
+        theme.selection_background = colours.get_colour(cui::colours::colour_selection_background);
+        theme.selection_text = colours.get_colour(cui::colours::colour_selection_text);
+        theme.dark = colours.is_dark_mode_active();
+        return theme;
+    } catch (...) {
+    }
     if (auto api = ui_config_manager::tryGet(); api.is_valid()) {
         theme.background = query_colour(api, ui_color_background, COLOR_WINDOW);
         theme.text = query_colour(api, ui_color_text, COLOR_WINDOWTEXT);
         theme.dark = api->is_dark_mode();
-    } else {
-        try {
-            cui::colours::helper colours;
-            theme.background = colours.get_colour(cui::colours::colour_background);
-            theme.text = colours.get_colour(cui::colours::colour_text);
-            theme.dark = colours.is_dark_mode_active();
-        } catch (...) {
-        }
-    }
-    // Use the exact colours Columns UI paints the playlist selection with, so the highlighted
-    // row matches the rest of the player instead of the generic system highlight.
-    try {
-        cui::colours::helper colours;
-        theme.selection_background = colours.get_colour(cui::colours::colour_selection_background);
-        theme.selection_text = colours.get_colour(cui::colours::colour_selection_text);
-    } catch (...) {
     }
     return theme;
 }

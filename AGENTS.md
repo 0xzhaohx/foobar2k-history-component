@@ -17,16 +17,17 @@ the release workflow. Follow it instead of guessing.
 2. **Never print, echo or commit credentials.** Tokens exist only in environment variables.
 3. **No local C++ build.** There is no MSVC toolchain on this machine. Compile only through
    GitHub Actions (`.github/workflows/build.yml`). Do not invent local build steps.
-4. **`dist/` is the delivery folder.** After a green CI run, download the artifact
+4. **`dist/` is the local delivery folder.** After a green CI run, download the artifact
    (`/actions/artifacts/<id>/zip`, requires `Authorization: Bearer $GITHUB_TOKEN`) and replace
-   `dist/foo_playhistory.dll` and `dist/foo_playhistory.fb2k-component`.
+   `dist/foo_playhistory.dll` and `dist/foo_playhistory.fb2k-component`. **Do not commit or push
+   `dist/`** — it stays local only (saves bandwidth); the committed copy in the repo is frozen.
 5. **English-only UI strings.** Menu captions, descriptions and dialogs are English; Chinese users
    get localized text from foobar2000 language packs. Do not add language-switching code.
 6. **Version bumps are slow by default.** Bump only the patch part (`0.5.0` → `0.5.1` → `0.5.2`)
    for ordinary fixes and small tweaks; bump the minor part only for a substantial new feature
    set, and at most once per working session. Do not bump for docs, `dist/` refreshes, CI edits
    or refactors that do not change behaviour. Never bump twice for the same change set.
-   Current version: `0.6.2` (baseline — do not raise it just to stay "current").
+   Current version: `0.6.3` (baseline — do not raise it just to stay "current").
 7. **Tags:** the repo tag stays at `0.1.1` unless the user explicitly asks for a new tag. Never
    delete or move a tag without an explicit request.
 8. **Verify in the real player** when the change is user-visible. Do not run offline compile
@@ -65,7 +66,7 @@ src/foo_playhistory/cui_abi.cpp   CUI SDK class GUIDs the SDK normally defines i
 src/foo_playhistory/main.cpp      component version, play_callback, initquit, View > Play History menu
 build/foo_playhistory.vcxproj     DynamicLibrary x64, v143, stdcpp20, /utf-8, no PCH
 .github/workflows/build.yml       fb2k SDK + Columns UI SDK download → build → zip → artifact
-dist/                             committed build output (dll + .fb2k-component)
+dist/                             local build output (dll + .fb2k-component), not pushed
 ```
 
 Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhistory.dll")` enforces it.
@@ -99,13 +100,13 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
   `cui_abi.cpp`. Avoid the CUI free functions/classes whose bodies live in SDK .cpp files
   (`cui::colours::is_dark_mode_active()`, `cui::fonts::helper`); use `cui::colours::helper` and the
   `cui::fonts::manager` inline helpers instead.
-- The view takes `background`/`text` from the core `ui_config_manager` (`ui_color_background`/
-  `ui_color_text`, `ui_font_lists`, `is_dark_mode()`), falling back to CUI `colour_background`/
-  `colour_text` + `is_dark_mode_active()` when it is absent; dark mode additionally sets
-  `SetWindowTheme(..., L"DarkMode_Explorer")`. Selection colours come from the CUI
-  `cui::colours::helper` (`colour_selection_background`/`colour_selection_text`) whenever Columns
-  UI is present, because `ui_color_selection` resolves to a different (muddier) value than the
-  colour CUI actually paints playlist selections with.
+- The view reads its colours from the CUI `cui::colours::helper` (global scheme =
+  `colour_background`, `colour_text`, `colour_selection_background`, `colour_selection_text`,
+  `is_dark_mode_active()`) whenever Columns UI is present, so the history window matches the
+  playlist / main interface. The core `ui_config_manager` (`ui_color_background`/`ui_color_text`,
+  `ui_font_lists`, `is_dark_mode()`) is only a fallback for when Columns UI is absent — its palette
+  does not match what CUI actually paints (using it made the list body blue while the playlist was
+  black). Dark mode additionally sets `SetWindowTheme(..., L"DarkMode_Explorer")`.
   `ui_config_callback` (`ui_colors_changed`/`ui_fonts_changed`) and the CUI callback are both
   registered; column widths are stored in the panel configuration (8 x `int`). Attached views are
   tracked in `g_entries` and reloaded with `WM_APP + 0x52`; theme changes post `WM_APP + 0x53`.
@@ -165,7 +166,8 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
 3. Push with `printf '\n' | cmd //c push.bat`.
 4. Poll `https://api.github.com/repos/0xzhaohx/foobar2k-history-component/actions/runs?per_page=1`
    until `status=completed`; require `conclusion=success`.
-5. Download the `foo_playhistory` artifact with the token, unzip into `dist/`, remove stale files,
-   verify the DLL contains the expected version string.
-6. Commit `dist/` and push.
-7. Tell the user to replace the component in `user-components-x64` and restart foobar2000.
+5. Download the `foo_playhistory` artifact with the token, replace the binaries in local `dist/`
+   (remove stale files), and verify the DLL contains the expected version string. Do **not** commit
+   or push `dist/`.
+6. Tell the user to replace the component in `user-components-x64` (from local `dist/`) and restart
+   foobar2000.
