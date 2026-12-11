@@ -376,7 +376,7 @@ class play_callback_history : public play_callback_static {
 public:
     play_callback_history() { s_instance = this; }
 
-    ~play_callback_history() override {
+    ~play_callback_history() {
         if (s_instance == this) s_instance = nullptr;
     }
 
