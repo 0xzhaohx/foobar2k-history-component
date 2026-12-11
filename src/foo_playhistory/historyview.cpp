@@ -152,32 +152,28 @@ COLORREF query_colour(ui_config_manager::ptr& api, const GUID& what, int sys_ind
     return api->getSysColor(sys_index);
 }
 
-// Readable text colour for an arbitrary selection background.
-COLORREF contrast_text(COLORREF background) {
-    const int luminance = (GetRValue(background) * 299 + GetGValue(background) * 587 +
-                           GetBValue(background) * 114) / 1000;
-    return luminance > 140 ? RGB(0, 0, 0) : RGB(255, 255, 255);
-}
-
 // Colours of the active UI (Columns UI maps these to its theme and dark mode).
 Theme current_theme() {
     Theme theme;
     if (auto api = ui_config_manager::tryGet(); api.is_valid()) {
         theme.background = query_colour(api, ui_color_background, COLOR_WINDOW);
         theme.text = query_colour(api, ui_color_text, COLOR_WINDOWTEXT);
-        theme.selection_background = query_colour(api, ui_color_selection, COLOR_HIGHLIGHT);
-        t_ui_color selection_text = 0;
-        theme.selection_text = api->query_color(ui_color_highlight, selection_text)
-                                   ? selection_text
-                                   : contrast_text(theme.selection_background);
         theme.dark = api->is_dark_mode();
-        return theme;
+    } else {
+        try {
+            cui::colours::helper colours;
+            theme.background = colours.get_colour(cui::colours::colour_background);
+            theme.text = colours.get_colour(cui::colours::colour_text);
+            theme.dark = colours.is_dark_mode_active();
+        } catch (...) {
+        }
     }
+    // Use the exact colours Columns UI paints the playlist selection with, so the highlighted
+    // row matches the rest of the player instead of the generic system highlight.
     try {
         cui::colours::helper colours;
-        theme.background = colours.get_colour(cui::colours::colour_background);
-        theme.text = colours.get_colour(cui::colours::colour_text);
-        theme.dark = colours.is_dark_mode_active();
+        theme.selection_background = colours.get_colour(cui::colours::colour_selection_background);
+        theme.selection_text = colours.get_colour(cui::colours::colour_selection_text);
     } catch (...) {
     }
     return theme;
@@ -434,7 +430,9 @@ void activate(HWND list, int item) {
     restart_playback_session();
     manager->activeplaylist_set_focus_item(index);
     manager->activeplaylist_ensure_visible(index);
-    playback_control::get()->play_start(playback_control::track_command_play, false);
+    // Execute the same action a double-click in the playlist would, so this exact item starts
+    // playing (play_start(track_command_play) only restarts the current track).
+    manager->playlist_execute_default_action(playlist, index);
 }
 
 LRESULT custom_draw(HWND, NMLVCUSTOMDRAW* draw) {
