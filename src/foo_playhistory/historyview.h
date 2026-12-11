@@ -2,6 +2,7 @@
 
 #include <SDK/foobar2000.h>
 
+#include <commctrl.h>
 #include <windows.h>
 
 namespace history_view {
@@ -20,6 +21,12 @@ void fill(HWND list);
 // Handles a header click: toggles the sort of that column and reloads the rows.
 // Clicks within the double-click time are treated as one click.
 void column_clicked(HWND list, int column);
+
+// Plays the row's path by switching to it in the active playlist, like a manual track change.
+void activate(HWND list, int item);
+
+// Paints the selected row with the UI selection colours so it matches the theme.
+LRESULT custom_draw(HWND list, NMLVCUSTOMDRAW* draw);
 
 // Applies Columns UI colours, font and dark mode to the list.
 void apply_theme(HWND list);

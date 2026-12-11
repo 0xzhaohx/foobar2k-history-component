@@ -26,7 +26,7 @@ the release workflow. Follow it instead of guessing.
    for ordinary fixes and small tweaks; bump the minor part only for a substantial new feature
    set, and at most once per working session. Do not bump for docs, `dist/` refreshes, CI edits
    or refactors that do not change behaviour. Never bump twice for the same change set.
-   Current version: `0.6.0` (baseline — do not raise it just to stay "current").
+   Current version: `0.6.1` (baseline — do not raise it just to stay "current").
 7. **Tags:** the repo tag stays at `0.1.1` unless the user explicitly asks for a new tag. Never
    delete or move a tag without an explicit request.
 8. **Verify in the real player** when the change is user-visible. Do not run offline compile
@@ -100,8 +100,9 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
   (`cui::colours::is_dark_mode_active()`, `cui::fonts::helper`); use `cui::colours::helper` and the
   `cui::fonts::manager` inline helpers instead.
 - The view prefers the core `ui_config_manager` (`ui_color_background`/`ui_color_text`,
-  `ui_font_lists`, `is_dark_mode()`) and falls back to CUI `colour_background`/`colour_text` +
-  `is_dark_mode_active()`; dark mode additionally sets `SetWindowTheme(..., L"DarkMode_Explorer")`.
+  `ui_color_selection`/`ui_color_highlight`, `ui_font_lists`, `is_dark_mode()`) and falls back to
+  CUI `colour_background`/`colour_text` + `is_dark_mode_active()`; dark mode additionally sets
+  `SetWindowTheme(..., L"DarkMode_Explorer")`.
   `ui_config_callback` (`ui_colors_changed`/`ui_fonts_changed`) and the CUI callback are both
   registered; column widths are stored in the panel configuration (8 x `int`). Attached views are
   tracked in `g_entries` and reloaded with `WM_APP + 0x52`; theme changes post `WM_APP + 0x53`.
@@ -138,7 +139,15 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
 - Header clicks sort the in-memory rows (`column_clicked`); repeat clicks toggle asc/desc, clicks
   inside `GetDoubleClickTime()` count once, and `HDF_SORTUP`/`HDF_SORTDOWN` marks the column.
   Sorting is not persisted.
-- The component never creates or updates playlists; history is shown only in the window/panel.
+- Double-clicking a row plays its path like a manual track change: it is played from the active
+  playlist if already there, otherwise inserted after the focused item (`undo_backup` first); a
+  playlist named `Song Play History` is created only when none is active. Before switching,
+  `restart_playback_session()` finalises the current session, so a replayed track is logged again
+  once it passes the threshold. There is no file-existence check (deliberate).
+- The selected row is custom-drawn with `ui_color_selection` / `ui_color_highlight`, so the
+  highlight matches the player theme instead of the stock system selection colour.
+- Apart from the double-click switch above, the component never creates or updates playlists; the
+  history itself is shown only in the window/panel.
 - No monthly `.txt` logging — SQLite is the only store.
 
 ---

@@ -141,11 +141,20 @@ private:
                     return 0;
                 case WM_NOTIFY: {
                     auto* header = reinterpret_cast<NMHDR*>(lparam);
-                    if (header->hwndFrom == self->list_ &&
-                        header->code == static_cast<UINT>(LVN_COLUMNCLICK)) {
-                        auto* view = reinterpret_cast<NMLISTVIEW*>(lparam);
-                        history_view::column_clicked(self->list_, view->iSubItem);
-                        return 0;
+                    if (header->hwndFrom == self->list_) {
+                        if (header->code == static_cast<UINT>(NM_CUSTOMDRAW))
+                            return history_view::custom_draw(
+                                self->list_, reinterpret_cast<NMLVCUSTOMDRAW*>(lparam));
+                        if (header->code == static_cast<UINT>(LVN_COLUMNCLICK)) {
+                            auto* view = reinterpret_cast<NMLISTVIEW*>(lparam);
+                            history_view::column_clicked(self->list_, view->iSubItem);
+                            return 0;
+                        }
+                        if (header->code == static_cast<UINT>(NM_DBLCLK)) {
+                            auto* view = reinterpret_cast<NMITEMACTIVATE*>(lparam);
+                            history_view::activate(self->list_, view->iItem);
+                            return 0;
+                        }
                     }
                     break;
                 }

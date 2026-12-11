@@ -44,3 +44,7 @@ public:
     // Returns how many rows were actually inserted.
     static size_t import_sessions(const std::vector<PlaySession>& sessions);
 };
+
+// Ends the tracked play session and starts counting a new one, so a track restarted
+// from the history list is recorded again instead of continuing the previous play.
+void restart_playback_session();

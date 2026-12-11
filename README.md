@@ -31,8 +31,8 @@ The value is re-read per playback, so edits apply without restarting.
 The component registers a Columns UI panel named `Song Play History` (category `Panels`), built
 against the Columns UI SDK. Add it in the layout editor (Columns UI: `Preferences → Display →
 Columns UI → Layout`) to keep the history docked in the main window. It uses the player's theme,
-font and colours, keeps column widths, and reloads automatically whenever a play is recorded or
-finished.
+font and colours (including the selection colours for the selected row), keeps column widths, and
+reloads automatically whenever a play is recorded or finished.
 
 ## Menu
 
@@ -41,6 +41,11 @@ finished.
 from the `play_sessions` table. Click a column header to sort; clicking the same header again
 reverses the order and an arrow marks the active column. The window loads the newest 1000 rows
 first, then adds 500 more each time you scroll to the bottom, until every row is shown.
+
+Double-click a row (in the window or the panel) to play that recording again, like switching tracks
+manually: if the row's path is already in the active playlist it is played there, otherwise it is
+inserted after the focused item. The previous play is logged when it passed the threshold, and each
+new play of the same track is logged separately.
 
 `View → Play History → Export → TXT` — saves the whole history as a UTF-8 text file (tab-separated
 columns) through a standard Save dialog.

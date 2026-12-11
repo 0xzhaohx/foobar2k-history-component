@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -123,16 +124,39 @@ std::wstring to_wide(const std::string& s) {
     return w;
 }
 
+std::string to_utf8(const std::wstring& s) {
+    if (s.empty()) return {};
+    const int len = WideCharToMultiByte(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()),
+                                        nullptr, 0, nullptr, nullptr);
+    if (len <= 0) return {};
+    std::string out(static_cast<size_t>(len), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, s.c_str(), static_cast<int>(s.size()), out.data(), len,
+                        nullptr, nullptr);
+    return out;
+}
+
 struct Theme {
     COLORREF background = GetSysColor(COLOR_WINDOW);
     COLORREF text = GetSysColor(COLOR_WINDOWTEXT);
+    COLORREF selection_background = GetSysColor(COLOR_HIGHLIGHT);
+    COLORREF selection_text = GetSysColor(COLOR_HIGHLIGHTTEXT);
     bool dark = false;
 };
+
+// Theme queried once per paint cycle so custom draw does not hit the UI services per row.
+Theme g_draw_theme;
 
 COLORREF query_colour(ui_config_manager::ptr& api, const GUID& what, int sys_index) {
     t_ui_color value = 0;
     if (api->query_color(what, value)) return value;
     return api->getSysColor(sys_index);
+}
+
+// Readable text colour for an arbitrary selection background.
+COLORREF contrast_text(COLORREF background) {
+    const int luminance = (GetRValue(background) * 299 + GetGValue(background) * 587 +
+                           GetBValue(background) * 114) / 1000;
+    return luminance > 140 ? RGB(0, 0, 0) : RGB(255, 255, 255);
 }
 
 // Colours of the active UI (Columns UI maps these to its theme and dark mode).
@@ -141,6 +165,11 @@ Theme current_theme() {
     if (auto api = ui_config_manager::tryGet(); api.is_valid()) {
         theme.background = query_colour(api, ui_color_background, COLOR_WINDOW);
         theme.text = query_colour(api, ui_color_text, COLOR_WINDOWTEXT);
+        theme.selection_background = query_colour(api, ui_color_selection, COLOR_HIGHLIGHT);
+        t_ui_color selection_text = 0;
+        theme.selection_text = api->query_color(ui_color_highlight, selection_text)
+                                   ? selection_text
+                                   : contrast_text(theme.selection_background);
         theme.dark = api->is_dark_mode();
         return theme;
     }
@@ -355,6 +384,71 @@ void column_clicked(HWND list, int column) {
     }
     update_sort_indicator(*entry);
     fill(list);
+}
+
+void activate(HWND list, int item) {
+    if (!list || !IsWindow(list) || item < 0) return;
+
+    wchar_t path_w[4096] = L"";
+    ListView_GetItemText(list, item, 7, path_w, static_cast<int>(sizeof(path_w) / sizeof(wchar_t)));
+    const std::string path = to_utf8(path_w);
+    if (path.empty()) return;
+
+    const metadb_handle_ptr handle = metadb::get()->handle_create(path.c_str(), 0);
+    if (!handle.is_valid()) return;
+
+    playlist_manager::ptr manager = playlist_manager::get();
+    t_size playlist = manager->get_active_playlist();
+    if (playlist == pfc::infinite_size) {
+        playlist = manager->create_playlist("Song Play History", strlen("Song Play History"),
+                                            pfc::infinite_size);
+        if (playlist == pfc::infinite_size) return;
+        manager->set_active_playlist(playlist);
+    }
+
+    const t_size count = manager->activeplaylist_get_item_count();
+    t_size index = pfc::infinite_size;
+    for (t_size i = 0; i < count; ++i) {
+        const metadb_handle_ptr existing = manager->activeplaylist_get_item_handle(i);
+        if (existing.is_valid() && metadb::path_compare(existing->get_path(), path.c_str()) == 0) {
+            index = i;
+            break;
+        }
+    }
+
+    if (index == pfc::infinite_size) {
+        // No copy in the playlist yet: put it right after the focused item, like a manual
+        // track change would.
+        t_size base = manager->activeplaylist_get_focus_item();
+        if (base == pfc::infinite_size || base >= count)
+            base = count;
+        else
+            base += 1;
+        metadb_handle_list items;
+        items.add_item(handle);
+        manager->activeplaylist_undo_backup();
+        index = manager->activeplaylist_insert_items(base, items, pfc::bit_array_true());
+        if (index == pfc::infinite_size) return;
+    }
+
+    restart_playback_session();
+    manager->activeplaylist_set_focus_item(index);
+    manager->activeplaylist_ensure_visible(index);
+    playback_control::get()->play_start(playback_control::track_command_play, false);
+}
+
+LRESULT custom_draw(HWND, NMLVCUSTOMDRAW* draw) {
+    if (draw->nmcd.dwDrawStage == CDDS_PREPAINT) {
+        g_draw_theme = current_theme();
+        return CDRF_NOTIFYITEMDRAW;
+    }
+    if (draw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
+        if ((draw->nmcd.uItemState & CDIS_SELECTED) != 0) {
+            draw->clrTextBk = g_draw_theme.selection_background;
+            draw->clrText = g_draw_theme.selection_text;
+        }
+    }
+    return CDRF_DODEFAULT;
 }
 
 void apply_theme(HWND list) {

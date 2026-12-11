@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-DECLARE_COMPONENT_VERSION("Song Play History", "0.6.0",
+DECLARE_COMPONENT_VERSION("Song Play History", "0.6.1",
                           "Logs each play longer than a configurable threshold with start/end "
                           "time into an sqlite database, and shows the history in a panel "
                           "(<profile>/song_history/).");
@@ -66,11 +66,20 @@ LRESULT CALLBACK history_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpa
             return 0;
         case WM_NOTIFY: {
             auto* header = reinterpret_cast<NMHDR*>(lparam);
-            if (header->hwndFrom == g_history_list &&
-                header->code == static_cast<UINT>(LVN_COLUMNCLICK)) {
-                auto* view = reinterpret_cast<NMLISTVIEW*>(lparam);
-                history_view::column_clicked(g_history_list, view->iSubItem);
-                return 0;
+            if (header->hwndFrom == g_history_list) {
+                if (header->code == static_cast<UINT>(NM_CUSTOMDRAW))
+                    return history_view::custom_draw(g_history_list,
+                                                     reinterpret_cast<NMLVCUSTOMDRAW*>(lparam));
+                if (header->code == static_cast<UINT>(LVN_COLUMNCLICK)) {
+                    auto* view = reinterpret_cast<NMLISTVIEW*>(lparam);
+                    history_view::column_clicked(g_history_list, view->iSubItem);
+                    return 0;
+                }
+                if (header->code == static_cast<UINT>(NM_DBLCLK)) {
+                    auto* view = reinterpret_cast<NMITEMACTIVATE*>(lparam);
+                    history_view::activate(g_history_list, view->iItem);
+                    return 0;
+                }
             }
             break;
         }
@@ -365,6 +374,14 @@ void import_history_csv() {
 
 class play_callback_history : public play_callback_static {
 public:
+    play_callback_history() { s_instance = this; }
+
+    ~play_callback_history() override {
+        if (s_instance == this) s_instance = nullptr;
+    }
+
+    static play_callback_history* s_instance;
+
     unsigned get_flags() override {
         return flag_on_playback_new_track | flag_on_playback_time | flag_on_playback_stop;
     }
@@ -372,6 +389,16 @@ public:
     void on_playback_new_track(metadb_handle_ptr p_track) override {
         finish_session();
         current_ = p_track;
+        logged_ = false;
+        row_id_ = 0;
+        played_time_ = 0;
+        started_at_ = HistoryLog::now();
+        threshold_ = HistoryLog::min_play_seconds();
+    }
+
+    // Ends the current session; the track about to start is tracked as a new play.
+    void restart_session() {
+        finish_session();
         logged_ = false;
         row_id_ = 0;
         played_time_ = 0;
@@ -431,6 +458,8 @@ private:
     double threshold_ = 5.0;
     std::string started_at_;
 };
+
+play_callback_history* play_callback_history::s_instance = nullptr;
 
 class initquit_history : public initquit {
 public:
@@ -548,6 +577,10 @@ public:
 };
 
 }  // namespace
+
+void restart_playback_session() {
+    if (play_callback_history::s_instance) play_callback_history::s_instance->restart_session();
+}
 
 FB2K_SERVICE_FACTORY(play_callback_history);
 FB2K_SERVICE_FACTORY(initquit_history);
