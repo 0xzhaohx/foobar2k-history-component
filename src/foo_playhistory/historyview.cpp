@@ -152,12 +152,34 @@ COLORREF query_colour(ui_config_manager::ptr& api, const GUID& what, int sys_ind
     return api->getSysColor(sys_index);
 }
 
-// Colours of the active UI. Columns UI draws the playlist with cui::colours::helper, so read the
-// same helper values (global scheme = the user's CUI theme) to make the history list match the
-// main interface. ui_config_manager returns a different, unrelated palette under CUI, so it is
-// only a fallback for when Columns UI is not present.
+// Readable text colour for an arbitrary selection background.
+COLORREF contrast_text(COLORREF background) {
+    const int luminance = (GetRValue(background) * 299 + GetGValue(background) * 587 +
+                           GetBValue(background) * 114) / 1000;
+    return luminance > 140 ? RGB(0, 0, 0) : RGB(255, 255, 255);
+}
+
+// Colours of the active UI. ui_config_manager reflects the foobar2000 theme (theme.fth), whose
+// ui_color_background is the playlist's black and whose ui_color_highlight is the orange used for
+// the selected playlist row. ui_color_selection is a separate, darker colour that does not match
+// the playlist, so it is only a fallback. The Columns UI helper is used only when no
+// ui_config_manager is available at all.
 Theme current_theme() {
     Theme theme;
+    if (auto api = ui_config_manager::tryGet(); api.is_valid()) {
+        theme.background = query_colour(api, ui_color_background, COLOR_WINDOW);
+        theme.text = query_colour(api, ui_color_text, COLOR_WINDOWTEXT);
+        t_ui_color value = 0;
+        if (api->query_color(ui_color_highlight, value))
+            theme.selection_background = value;
+        else if (api->query_color(ui_color_selection, value))
+            theme.selection_background = value;
+        else
+            theme.selection_background = api->getSysColor(COLOR_HIGHLIGHT);
+        theme.selection_text = contrast_text(theme.selection_background);
+        theme.dark = api->is_dark_mode();
+        return theme;
+    }
     try {
         cui::colours::helper colours;
         theme.background = colours.get_colour(cui::colours::colour_background);
@@ -165,13 +187,7 @@ Theme current_theme() {
         theme.selection_background = colours.get_colour(cui::colours::colour_selection_background);
         theme.selection_text = colours.get_colour(cui::colours::colour_selection_text);
         theme.dark = colours.is_dark_mode_active();
-        return theme;
     } catch (...) {
-    }
-    if (auto api = ui_config_manager::tryGet(); api.is_valid()) {
-        theme.background = query_colour(api, ui_color_background, COLOR_WINDOW);
-        theme.text = query_colour(api, ui_color_text, COLOR_WINDOWTEXT);
-        theme.dark = api->is_dark_mode();
     }
     return theme;
 }
