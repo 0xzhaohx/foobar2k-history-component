@@ -321,6 +321,23 @@ void dump_theme_debug(const Theme& themed) {
     if (out) out << os.str();
 }
 
+// Diagnostic for the row colours: records the resolved theme, the colours the control reports and
+// the item states as paint notifications arrive. Rewritten on the first call after launch, then a
+// few items are appended, so a wrong row colour can be traced to its actual cause.
+void render_log(const std::string& line) {
+    static bool truncated = false;
+    std::ofstream out(HistoryLog::data_dir() / "render_debug.txt",
+                      std::ios::binary | (truncated ? std::ios::app : std::ios::trunc));
+    truncated = true;
+    if (out) out << line << "\n";
+}
+
+std::string stage_hex(DWORD stage) {
+    char text[16];
+    std::snprintf(text, sizeof(text), "%08lX", static_cast<unsigned long>(stage));
+    return text;
+}
+
 HFONT make_font() {
     if (auto api = ui_config_manager::tryGet(); api.is_valid()) {
         if (const t_ui_font font = api->query_font(ui_font_lists)) {
@@ -577,16 +594,51 @@ void activate(HWND list, int item) {
     manager->playlist_execute_default_action(playlist, index);
 }
 
-LRESULT custom_draw(HWND, NMLVCUSTOMDRAW* draw) {
+LRESULT custom_draw(HWND list, NMLVCUSTOMDRAW* draw) {
     if (draw->nmcd.dwDrawStage == CDDS_PREPAINT) {
         g_draw_theme = current_theme();
+        static int pre_logged = 0;
+        if (pre_logged < 5) {
+            std::ostringstream os;
+            os << "PREPAINT count=" << ListView_GetItemCount(list)
+               << " selected=" << ListView_GetSelectedCount(list)
+               << " first_selected=" << ListView_GetNextItem(list, -1, LVNI_SELECTED)
+               << " style=" << std::hex
+               << static_cast<unsigned long>(GetWindowLongPtrW(list, GWL_STYLE))
+               << " exstyle=" << ListView_GetExtendedListViewStyle(list) << std::dec
+               << " lv_bk="
+               << rgb_hex(static_cast<COLORREF>(SendMessageW(list, LVM_GETBKCOLOR, 0, 0)))
+               << " lv_text="
+               << rgb_hex(static_cast<COLORREF>(SendMessageW(list, LVM_GETTEXTCOLOR, 0, 0)))
+               << " lv_textbk="
+               << rgb_hex(static_cast<COLORREF>(SendMessageW(list, LVM_GETTEXTBKCOLOR, 0, 0)))
+               << " theme_bg=" << rgb_hex(g_draw_theme.background)
+               << " theme_fg=" << rgb_hex(g_draw_theme.text)
+               << " theme_sel=" << rgb_hex(g_draw_theme.selection_background)
+               << " theme_selfg=" << rgb_hex(g_draw_theme.selection_text);
+            render_log(os.str());
+            ++pre_logged;
+        }
         return CDRF_NOTIFYITEMDRAW;
     }
     if (draw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT) {
         // clrText/clrTextBk are not reset for each item, so set both for every row. Writing them
         // only for the selected row lets the selection colours stick to the following rows and the
         // whole list ends up painted in the selection colour.
-        if ((draw->nmcd.uItemState & CDIS_SELECTED) != 0) {
+        const int index = static_cast<int>(draw->nmcd.dwItemSpec);
+        const bool selected =
+            (ListView_GetItemState(list, index, LVIS_SELECTED) & LVIS_SELECTED) != 0;
+        static int logged = 0;
+        if (logged < 12) {
+            std::ostringstream os;
+            os << "ITEM i=" << index << " state=" << stage_hex(draw->nmcd.uItemState)
+               << " selected=" << (selected ? 1 : 0) << " bg="
+               << rgb_hex(selected ? g_draw_theme.selection_background : g_draw_theme.background)
+               << " fg=" << rgb_hex(selected ? g_draw_theme.selection_text : g_draw_theme.text);
+            render_log(os.str());
+            ++logged;
+        }
+        if (selected) {
             draw->clrTextBk = g_draw_theme.selection_background;
             draw->clrText = g_draw_theme.selection_text;
         } else {
@@ -602,6 +654,15 @@ void apply_theme(HWND list) {
     if (!list || !IsWindow(list)) return;
     const Theme theme = current_theme();
     dump_theme_debug(theme);
+    {
+        std::ostringstream os;
+        os << "APPLY style=" << std::hex
+           << static_cast<unsigned long>(GetWindowLongPtrW(list, GWL_STYLE))
+           << " exstyle=" << ListView_GetExtendedListViewStyle(list) << std::dec
+           << " theme_bg=" << rgb_hex(theme.background) << " theme_fg=" << rgb_hex(theme.text)
+           << " theme_sel=" << rgb_hex(theme.selection_background);
+        render_log(os.str());
+    }
     ListView_SetBkColor(list, theme.background);
     ListView_SetTextBkColor(list, theme.background);
     ListView_SetTextColor(list, theme.text);
