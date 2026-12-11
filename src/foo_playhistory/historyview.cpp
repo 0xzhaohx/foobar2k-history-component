@@ -244,6 +244,19 @@ const ThemeFileColors& theme_file_colors() {
 
 Theme current_theme() {
     Theme theme;
+    // Columns UI playlists take their colours from cui::colours, not from theme.fth. Read that
+    // source first so the history list matches the playlist the user actually sees; theme.fth
+    // remains a fallback for Default UI or when the Columns UI colours are unavailable.
+    try {
+        cui::colours::helper colours;
+        theme.background = colours.get_colour(cui::colours::colour_background);
+        theme.text = colours.get_colour(cui::colours::colour_text);
+        theme.selection_background = colours.get_colour(cui::colours::colour_selection_background);
+        theme.selection_text = colours.get_colour(cui::colours::colour_selection_text);
+        theme.dark = contrast_text(theme.background) == RGB(255, 255, 255);
+        return theme;
+    } catch (...) {
+    }
     const ThemeFileColors& tf = theme_file_colors();
     if (tf.has_background && tf.has_text) {
         theme.background = tf.background;

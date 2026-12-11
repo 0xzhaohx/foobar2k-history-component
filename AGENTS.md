@@ -100,16 +100,17 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
   `cui_abi.cpp`. Avoid the CUI free functions/classes whose bodies live in SDK .cpp files
   (`cui::colours::is_dark_mode_active()`, `cui::fonts::helper`); use `cui::colours::helper` and the
   `cui::fonts::manager` inline helpers instead.
-- The view reads its colours from the foobar2000 **theme file** `profile\theme.fth` directly. That
-  file is what the playlist body/selection follow: it stores colours keyed by the `ui_color_*` GUIDs
-  (`ui_element.h`) as `GUID(16 bytes, little-endian) + u32 COLORREF(0x00BBGGRR)`. `ui_color_background`
-  is black, `ui_color_text` is white, `ui_color_highlight` is the orange (#FF8000) used for the
-  selected row; `ui_color_selection` (#BF6000) is darker and is only a fallback. Selected text is the
-  contrast colour of the highlight; `dark` = background is dark. **Do NOT use `ui_config_manager` as
-  the primary source under Columns UI — it reports the CUI scheme (orange/blue body), not theme.fth,
-  which is exactly the mismatch that produced a wrong body colour.** Fall back to `ui_config_manager`
-  then `cui::colours::helper` only when `theme.fth` is missing or unreadable. `theme.fth` is re-read
-  when its mtime changes; resolved colours are dumped to `profile\song_history\theme_debug.txt` on
+- Under **Columns UI** the playlist body/selection follow the Columns UI colour scheme, not
+  `profile\theme.fth`: `cui::colours::helper` reports the same colours the playlist is drawn with
+  (verified 2026-12-11: both the playlist and theme_debug showed a #CEEACA background). So the view
+  reads `cui::colours::helper` (`colour_background`, `colour_text`, `colour_selection_background`,
+  `colour_selection_text`) first and derives `dark` from the background contrast. **Do NOT make
+  `theme.fth` the primary source under Columns UI — it reports the Default-UI theme (black body /
+  orange #FF8000 highlight) and produced a black list against a light-green playlist, the exact
+  mismatch that was reported as a colour bug.** Fall back to `theme.fth` (colours keyed by the
+  `ui_color_*` GUIDs (`ui_element.h`) as `GUID(16 bytes, little-endian) + u32 COLORREF(0x00BBGGRR)`,
+  re-read when its mtime changes), then `ui_config_manager`, only when the CUI colours are
+  unavailable. Resolved colours are dumped to `profile\song_history\theme_debug.txt` on
   attach/theme change for diagnosis. Dark mode additionally sets `SetWindowTheme(...,
   L"DarkMode_Explorer")`.
   `ui_config_callback` (`ui_colors_changed`/`ui_fonts_changed`) and the CUI callback are both
