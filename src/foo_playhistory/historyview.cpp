@@ -7,8 +7,12 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -159,13 +163,89 @@ COLORREF contrast_text(COLORREF background) {
     return luminance > 140 ? RGB(0, 0, 0) : RGB(255, 255, 255);
 }
 
-// Colours of the active UI. ui_config_manager reflects the foobar2000 theme (theme.fth), whose
-// ui_color_background is the playlist's black and whose ui_color_highlight is the orange used for
-// the selected playlist row. ui_color_selection is a separate, darker colour that does not match
-// the playlist, so it is only a fallback. The Columns UI helper is used only when no
-// ui_config_manager is available at all.
+// Colours of the active UI. Columns UI implements ui_config_manager, but it reports the Columns UI
+// scheme rather than the foobar2000 theme file, so querying it gave a body colour that did not
+// match the playlist. The playlist body/selection follow the theme file (profile\theme.fth), which
+// stores colours keyed by the ui_color_* GUIDs (ui_element.h). Read it directly, falling back to
+// ui_config_manager then the Columns UI helper only when the file is missing.
+namespace {
+
+struct ThemeFileColors {
+    bool has_background = false;
+    bool has_text = false;
+    bool has_highlight = false;
+    bool has_selection = false;
+    COLORREF background = 0;
+    COLORREF text = 0;
+    COLORREF highlight = 0;
+    COLORREF selection = 0;
+};
+
+// GUID bytes (little-endian layout) of the ui_color_* identifiers.
+const unsigned char kGuidText[16] = {0xe7, 0x8b, 0xd3, 0x5d, 0x8a, 0xff, 0x6f, 0x41,
+                                     0x88, 0x2d, 0xa4, 0x8e, 0x31, 0x87, 0x85, 0xb2};
+const unsigned char kGuidBackground[16] = {0xc1, 0x40, 0xfc, 0x16, 0xba, 0x1c, 0x85, 0x43,
+                                           0x93, 0x3b, 0xe9, 0x32, 0x7f, 0x6e, 0x35, 0x1f};
+const unsigned char kGuidHighlight[16] = {0x42, 0x80, 0xf9, 0xd2, 0x6a, 0x3e, 0x3a, 0x42,
+                                          0xb8, 0x66, 0x65, 0x01, 0xfe, 0xa9, 0x75, 0x93};
+const unsigned char kGuidSelection[16] = {0x6b, 0xa3, 0xe1, 0xeb, 0x0a, 0x7e, 0x9a, 0x46,
+                                          0x8e, 0xc5, 0xcf, 0x03, 0x12, 0x90, 0x40, 0xb5};
+
+bool read_guid_color(const std::vector<unsigned char>& buf, const unsigned char* guid,
+                     COLORREF& out) {
+    for (size_t i = 0; i + 20 <= buf.size(); ++i) {
+        if (std::memcmp(buf.data() + i, guid, 16) == 0) {
+            out = static_cast<COLORREF>(buf[i + 16] | (buf[i + 17] << 8) | (buf[i + 18] << 16) |
+                                        (buf[i + 19] << 24));
+            return true;
+        }
+    }
+    return false;
+}
+
+const ThemeFileColors& theme_file_colors() {
+    static ThemeFileColors cached;
+    static ULONGLONG cached_stamp = 0;
+    static bool built = false;
+
+    const std::filesystem::path path = HistoryLog::data_dir().parent_path() / "theme.fth";
+    WIN32_FILE_ATTRIBUTE_DATA info{};
+    ULONGLONG stamp = 0;
+    if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &info))
+        stamp = (static_cast<ULONGLONG>(info.ftLastWriteTime.dwHighDateTime) << 32) |
+                info.ftLastWriteTime.dwLowDateTime;
+    if (built && stamp == cached_stamp) return cached;
+    built = true;
+    cached_stamp = stamp;
+    cached = ThemeFileColors{};
+
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return cached;
+    const std::vector<unsigned char> buf((std::istreambuf_iterator<char>(in)),
+                                         std::istreambuf_iterator<char>());
+    cached.has_background = read_guid_color(buf, kGuidBackground, cached.background);
+    cached.has_text = read_guid_color(buf, kGuidText, cached.text);
+    cached.has_highlight = read_guid_color(buf, kGuidHighlight, cached.highlight);
+    cached.has_selection = read_guid_color(buf, kGuidSelection, cached.selection);
+    return cached;
+}
+
+}  // namespace
+
 Theme current_theme() {
     Theme theme;
+    const ThemeFileColors& tf = theme_file_colors();
+    if (tf.has_background && tf.has_text) {
+        theme.background = tf.background;
+        theme.text = tf.text;
+        if (tf.has_highlight)
+            theme.selection_background = tf.highlight;
+        else if (tf.has_selection)
+            theme.selection_background = tf.selection;
+        theme.selection_text = contrast_text(theme.selection_background);
+        theme.dark = contrast_text(theme.background) == RGB(255, 255, 255);
+        return theme;
+    }
     if (auto api = ui_config_manager::tryGet(); api.is_valid()) {
         theme.background = query_colour(api, ui_color_background, COLOR_WINDOW);
         theme.text = query_colour(api, ui_color_text, COLOR_WINDOWTEXT);
@@ -190,6 +270,55 @@ Theme current_theme() {
     } catch (...) {
     }
     return theme;
+}
+
+std::string rgb_hex(COLORREF c) {
+    char text[16];
+    std::snprintf(text, sizeof(text), "#%02X%02X%02X", GetRValue(c), GetGValue(c), GetBValue(c));
+    return text;
+}
+
+// One-shot diagnostic: records which source supplied each colour and the resolved result, so a
+// wrong colour can be traced without guesswork. Rewritten on attach and every theme change.
+void dump_theme_debug(const Theme& themed) {
+    const ThemeFileColors& tf = theme_file_colors();
+    std::ostringstream os;
+    os << "theme.fth (profile\\theme.fth):\n";
+    os << "  background: " << (tf.has_background ? rgb_hex(tf.background) : "MISSING") << "\n";
+    os << "  text:       " << (tf.has_text ? rgb_hex(tf.text) : "MISSING") << "\n";
+    os << "  highlight:  " << (tf.has_highlight ? rgb_hex(tf.highlight) : "MISSING") << "\n";
+    os << "  selection:  " << (tf.has_selection ? rgb_hex(tf.selection) : "MISSING") << "\n";
+    if (auto api = ui_config_manager::tryGet(); api.is_valid()) {
+        t_ui_color v = 0;
+        os << "ui_config_manager:\n";
+        os << "  is_dark_mode: " << (api->is_dark_mode() ? 1 : 0) << "\n";
+        v = 0;
+        os << "  ui_color_background: " << (api->query_color(ui_color_background, v) ? rgb_hex(v) : "unset") << "\n";
+        v = 0;
+        os << "  ui_color_text:       " << (api->query_color(ui_color_text, v) ? rgb_hex(v) : "unset") << "\n";
+        v = 0;
+        os << "  ui_color_highlight:  " << (api->query_color(ui_color_highlight, v) ? rgb_hex(v) : "unset") << "\n";
+        v = 0;
+        os << "  ui_color_selection:  " << (api->query_color(ui_color_selection, v) ? rgb_hex(v) : "unset") << "\n";
+    }
+    try {
+        cui::colours::helper colours;
+        os << "cui::colours::helper:\n";
+        os << "  dark: " << (colours.is_dark_mode_active() ? 1 : 0) << "\n";
+        os << "  background:           " << rgb_hex(colours.get_colour(cui::colours::colour_background)) << "\n";
+        os << "  selection_background: " << rgb_hex(colours.get_colour(cui::colours::colour_selection_background)) << "\n";
+    } catch (...) {
+    }
+    os << "resolved:\n";
+    os << "  background:           " << rgb_hex(themed.background) << "\n";
+    os << "  text:                 " << rgb_hex(themed.text) << "\n";
+    os << "  selection_background: " << rgb_hex(themed.selection_background) << "\n";
+    os << "  selection_text:       " << rgb_hex(themed.selection_text) << "\n";
+    os << "  dark:                 " << (themed.dark ? 1 : 0) << "\n";
+
+    std::ofstream out(HistoryLog::data_dir() / "theme_debug.txt",
+                      std::ios::binary | std::ios::trunc);
+    if (out) out << os.str();
 }
 
 HFONT make_font() {
@@ -469,6 +598,7 @@ LRESULT custom_draw(HWND, NMLVCUSTOMDRAW* draw) {
 void apply_theme(HWND list) {
     if (!list || !IsWindow(list)) return;
     const Theme theme = current_theme();
+    dump_theme_debug(theme);
     ListView_SetBkColor(list, theme.background);
     ListView_SetTextBkColor(list, theme.background);
     ListView_SetTextColor(list, theme.text);

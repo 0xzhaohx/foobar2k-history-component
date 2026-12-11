@@ -27,7 +27,7 @@ the release workflow. Follow it instead of guessing.
    for ordinary fixes and small tweaks; bump the minor part only for a substantial new feature
    set, and at most once per working session. Do not bump for docs, `dist/` refreshes, CI edits
    or refactors that do not change behaviour. Never bump twice for the same change set.
-   Current version: `0.6.4` (baseline — do not raise it just to stay "current").
+   Current version: `0.6.5` (baseline — do not raise it just to stay "current").
 7. **Tags:** the repo tag stays at `0.1.1` unless the user explicitly asks for a new tag. Never
    delete or move a tag without an explicit request.
 8. **Verify in the real player** when the change is user-visible. Do not run offline compile
@@ -100,14 +100,17 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
   `cui_abi.cpp`. Avoid the CUI free functions/classes whose bodies live in SDK .cpp files
   (`cui::colours::is_dark_mode_active()`, `cui::fonts::helper`); use `cui::colours::helper` and the
   `cui::fonts::manager` inline helpers instead.
-- The view reads its colours from the core `ui_config_manager`, which reflects the active
-  foobar2000 theme (`profile\theme.fth`): `ui_color_background` (black) for the body,
-  `ui_color_text` for rows, and `ui_color_highlight` (#FF8000 orange) for the selected row — the
-  same colour the playlist uses. `ui_color_selection` is a separate, darker colour (#BF6000) and is
-  only a fallback; do NOT use it for the selected row (it looked muddy). The selected text is the
-  contrast colour of the highlight. The CUI `cui::colours::helper` (global scheme) is used only
-  when no `ui_config_manager` is available — reading it first made the body blue while the playlist
-  was black. Dark mode (`api->is_dark_mode()`) additionally sets `SetWindowTheme(...,
+- The view reads its colours from the foobar2000 **theme file** `profile\theme.fth` directly. That
+  file is what the playlist body/selection follow: it stores colours keyed by the `ui_color_*` GUIDs
+  (`ui_element.h`) as `GUID(16 bytes, little-endian) + u32 COLORREF(0x00BBGGRR)`. `ui_color_background`
+  is black, `ui_color_text` is white, `ui_color_highlight` is the orange (#FF8000) used for the
+  selected row; `ui_color_selection` (#BF6000) is darker and is only a fallback. Selected text is the
+  contrast colour of the highlight; `dark` = background is dark. **Do NOT use `ui_config_manager` as
+  the primary source under Columns UI — it reports the CUI scheme (orange/blue body), not theme.fth,
+  which is exactly the mismatch that produced a wrong body colour.** Fall back to `ui_config_manager`
+  then `cui::colours::helper` only when `theme.fth` is missing or unreadable. `theme.fth` is re-read
+  when its mtime changes; resolved colours are dumped to `profile\song_history\theme_debug.txt` on
+  attach/theme change for diagnosis. Dark mode additionally sets `SetWindowTheme(...,
   L"DarkMode_Explorer")`.
   `ui_config_callback` (`ui_colors_changed`/`ui_fonts_changed`) and the CUI callback are both
   registered; column widths are stored in the panel configuration (8 x `int`). Attached views are
