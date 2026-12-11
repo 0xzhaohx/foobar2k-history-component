@@ -163,6 +163,16 @@ COLORREF contrast_text(COLORREF background) {
     return luminance > 140 ? RGB(0, 0, 0) : RGB(255, 255, 255);
 }
 
+// The playlist dims its selection tint when the list does not have focus (the selected row of an
+// inactive playlist is roughly 40% of the highlight colour over the background); mirror that so the
+// two windows look the same whichever one is active.
+COLORREF blend_colour(COLORREF a, COLORREF b, int percent_a) {
+    const int percent_b = 100 - percent_a;
+    return RGB((GetRValue(a) * percent_a + GetRValue(b) * percent_b) / 100,
+               (GetGValue(a) * percent_a + GetGValue(b) * percent_b) / 100,
+               (GetBValue(a) * percent_a + GetBValue(b) * percent_b) / 100);
+}
+
 // Colours of the active UI. Columns UI implements ui_config_manager, but it reports the Columns UI
 // scheme rather than the foobar2000 theme file, so querying it gave a body colour that did not
 // match the playlist. The playlist body/selection follow the theme file (profile\theme.fth), which
@@ -510,6 +520,10 @@ LRESULT CALLBACK list_subclass_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM l
                                     DWORD_PTR) {
     const LRESULT result = DefSubclassProc(hwnd, msg, wparam, lparam);
     switch (msg) {
+        case WM_SETFOCUS:
+        case WM_KILLFOCUS:
+            InvalidateRect(hwnd, nullptr, FALSE);
+            break;
         case WM_VSCROLL:
         case WM_MOUSEWHEEL:
         case WM_KEYDOWN:
@@ -630,11 +644,17 @@ void draw_selected_row(HWND list, NMLVCUSTOMDRAW* draw) {
 LRESULT custom_draw(HWND list, NMLVCUSTOMDRAW* draw) {
     if (draw->nmcd.dwDrawStage == CDDS_PREPAINT) {
         g_draw_theme = current_theme();
+        if (GetFocus() != list) {
+            g_draw_theme.selection_background =
+                blend_colour(g_draw_theme.selection_background, g_draw_theme.background, 40);
+            g_draw_theme.selection_text = contrast_text(g_draw_theme.selection_background);
+        }
         static int pre_logged = 0;
         if (pre_logged < 5) {
             std::ostringstream os;
             os << "PREPAINT count=" << ListView_GetItemCount(list)
                << " selected=" << ListView_GetSelectedCount(list)
+               << " focused=" << (GetFocus() == list ? 1 : 0)
                << " first_selected=" << ListView_GetNextItem(list, -1, LVNI_SELECTED)
                << " style=" << std::hex
                << static_cast<unsigned long>(GetWindowLongPtrW(list, GWL_STYLE))

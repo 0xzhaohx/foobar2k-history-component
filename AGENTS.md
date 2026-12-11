@@ -27,7 +27,7 @@ the release workflow. Follow it instead of guessing.
    for ordinary fixes and small tweaks; bump the minor part only for a substantial new feature
    set, and at most once per working session. Do not bump for docs, `dist/` refreshes, CI edits
    or refactors that do not change behaviour. Never bump twice for the same change set.
-   Current version: `0.6.8` (baseline — do not raise it just to stay "current").
+   Current version: `0.6.9` (baseline — do not raise it just to stay "current").
 7. **Tags:** the repo tag stays at `0.1.1` unless the user explicitly asks for a new tag. Never
    delete or move a tag without an explicit request.
 8. **Verify in the real player** when the change is user-visible. Do not run offline compile
@@ -160,11 +160,15 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
   for **every** item, so selection must be queried with `ListView_GetItemState(i, LVIS_SELECTED)`
   — trusting `uItemState` paints the whole list in the selection colours. The themed ListView then
   draws the actually selected row itself in the inactive grey highlight and ignores `clrTextBk` for
-  it, so the selected row is painted by hand in `CDDS_ITEMPREPAINT` (fill
-  `ui_color_highlight`, black contrast text, per-column `DrawTextW`) and the handler returns
+  it, so the selected row is painted by hand in `CDDS_ITEMPREPAINT` (fill the highlight colour,
+  contrast text, per-column `DrawTextW`) and the handler returns
   `CDRF_SKIPDEFAULT`; unselected rows only set `clrText`/`clrTextBk` and return `CDRF_NEWFONT`.
   `render_debug.txt` (same folder as the db) records the style, control colours and the first items'
-  draw state; it is capped and mainly a diagnostic leftover.
+  draw state; it is capped and mainly a diagnostic leftover. The selection tint follows the
+  playlist's focus behaviour: focused rows use `ui_color_highlight`; unfocused rows use the
+  highlight blended 40% over the background (the inactive playlist selection measured #623306 on a
+  black theme, i.e. 40% of #FF8000) with the contrast text colour (white). `WM_SETFOCUS` /
+  `WM_KILLFOCUS` are handled in the list subclass to repaint on focus changes.
 - Apart from the double-click switch above, the component never creates or updates playlists; the
   history itself is shown only in the window/panel.
 - No monthly `.txt` logging — SQLite is the only store.
