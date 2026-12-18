@@ -151,6 +151,10 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
   Preferences dialog; `WS_EX_TOOLWINDOW` only if the main window handle is null), and it copies the
   main window's big/small icons (`WM_GETICON`, fallback `GCLP_HICON`/`GCLP_HICONSM`,
   `IDI_APPLICATION` last), because the component DLL has no icon resource of its own.
+  **Pending user request (2026-12-11): the standalone window's title bar must show NO icon** —
+  like the Preferences dialog. On the next change to this window remove the `WM_SETICON`/icon
+  copying code (and do not set a class `hIcon`); keep the owner relationship. The user said to
+  remember it, not to ship it immediately.
 - The view loads incrementally: 1000 newest rows first, then +500 each time the list is scrolled
   to the bottom (ListView subclass on WM_VSCROLL/WM_MOUSEWHEEL/WM_KEYDOWN), requesting `LIMIT
   loaded + 1` to know whether more exist; scroll position is restored after each growth. Column
