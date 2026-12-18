@@ -14,7 +14,7 @@
 #include <string>
 #include <vector>
 
-DECLARE_COMPONENT_VERSION("Song Play History", "0.6.11",
+DECLARE_COMPONENT_VERSION("Song Play History", "0.6.12",
                           "Logs each play longer than a configurable threshold with start/end "
                           "time into an sqlite database, and shows the history in a panel "
                           "(<profile>/song_history/).");
@@ -127,10 +127,28 @@ void show_history_window() {
     const int x = area.left + ((area.right - area.left) - width) / 2;
     const int y = area.top + ((area.bottom - area.top) - height) / 2;
 
-    HWND hwnd = CreateWindowExW(0, L"foo_playhistory_window", L"Song Play History",
-                                WS_OVERLAPPEDWINDOW, x, y, width, height, nullptr, nullptr, instance,
-                                nullptr);
+    // Owned by the foobar2000 main window so Windows does not give it a taskbar button of its own
+    // (owned windows group under their owner, like the Preferences dialog). WS_EX_TOOLWINDOW is
+    // the fallback when the main window is unavailable.
+    const HWND owner = core_api::get_main_window();
+    HWND hwnd = CreateWindowExW(owner ? 0 : WS_EX_TOOLWINDOW, L"foo_playhistory_window",
+                                L"Song Play History", WS_OVERLAPPEDWINDOW, x, y, width, height,
+                                owner, nullptr, instance, nullptr);
     if (!hwnd) return;
+
+    HICON big_icon = nullptr;
+    HICON small_icon = nullptr;
+    if (owner) {
+        big_icon = reinterpret_cast<HICON>(SendMessageW(owner, WM_GETICON, ICON_BIG, 0));
+        small_icon = reinterpret_cast<HICON>(SendMessageW(owner, WM_GETICON, ICON_SMALL, 0));
+        if (!big_icon) big_icon = reinterpret_cast<HICON>(GetClassLongPtrW(owner, GCLP_HICON));
+        if (!small_icon) small_icon = reinterpret_cast<HICON>(GetClassLongPtrW(owner, GCLP_HICONSM));
+    }
+    if (!big_icon) big_icon = LoadIconW(nullptr, IDI_APPLICATION);
+    if (!small_icon) small_icon = big_icon;
+    SendMessageW(hwnd, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(big_icon));
+    SendMessageW(hwnd, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(small_icon));
+
     g_history_hwnd = hwnd;
 
     g_history_list = history_view::create_list(hwnd);

@@ -27,7 +27,7 @@ the release workflow. Follow it instead of guessing.
    for ordinary fixes and small tweaks; bump the minor part only for a substantial new feature
    set, and at most once per working session. Do not bump for docs, `dist/` refreshes, CI edits
    or refactors that do not change behaviour. Never bump twice for the same change set.
-   Current version: `0.6.11` (baseline — do not raise it just to stay "current").
+   Current version: `0.6.12` (baseline — do not raise it just to stay "current").
 7. **Tags:** the repo tag stays at `0.1.1` unless the user explicitly asks for a new tag. Never
    delete or move a tag without an explicit request.
 8. **Verify in the real player** when the change is user-visible. Do not run offline compile
@@ -146,7 +146,11 @@ Target name is `foo_playhistory.dll`; `VALIDATE_COMPONENT_FILENAME("foo_playhist
   (`comdlg32.lib`). `Import → CSV` reads such a file back: rows are inserted with path + started_at
   dedupe (`INSERT ... WHERE NOT EXISTS`), so re-importing does not duplicate. A `Song Play
   History` panel (category `Panels`) can be added to the Columns UI layout instead; it reloads on
-  every recorded/finished play.
+  every recorded/finished play. The standalone window is **owned by `core_api::get_main_window()`**
+  so it has no taskbar button of its own (owned windows group under the main window, like the
+  Preferences dialog; `WS_EX_TOOLWINDOW` only if the main window handle is null), and it copies the
+  main window's big/small icons (`WM_GETICON`, fallback `GCLP_HICON`/`GCLP_HICONSM`,
+  `IDI_APPLICATION` last), because the component DLL has no icon resource of its own.
 - The view loads incrementally: 1000 newest rows first, then +500 each time the list is scrolled
   to the bottom (ListView subclass on WM_VSCROLL/WM_MOUSEWHEEL/WM_KEYDOWN), requesting `LIMIT
   loaded + 1` to know whether more exist; scroll position is restored after each growth. Column
